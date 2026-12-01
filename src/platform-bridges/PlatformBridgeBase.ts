@@ -45,6 +45,7 @@ import { LEADERBOARD_TYPE, type LeaderboardType } from '../modules/leaderboards/
 import type { NormalizedAchievement } from '../modules/achievements/types'
 import type { ScheduledNotification } from '../modules/notifications/types'
 import type { MultiplayerRoomInvite, MultiplayerRoomStatus } from '../modules/multiplayer/types'
+import { LAUNCH_ROOM_QUERY_PARAM } from '../modules/multiplayer/constants'
 import { internalAnalytics } from '../modules/analytics'
 import {
     getPaymentsProductsPlatformData,
@@ -143,7 +144,7 @@ class PlatformBridgeBase {
 
     // Room code from the invite link the game was opened with.
     get multiplayerLaunchRoomId(): string | null {
-        return null
+        return new URL(window.location.href).searchParams.get(LAUNCH_ROOM_QUERY_PARAM) || null
     }
 
     // player

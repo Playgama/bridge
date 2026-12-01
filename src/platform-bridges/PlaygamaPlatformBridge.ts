@@ -262,7 +262,7 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
     }
 
     get multiplayerLaunchRoomId(): string | null {
-        return this.#getValue(this.#multiplayerService, 'getLaunchRoomId')
+        return this.#getValue(this.#multiplayerService, 'getLaunchRoomId') ?? super.multiplayerLaunchRoomId
     }
 
     // player
@@ -419,6 +419,8 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
                             this._resolvePromiseDecorator(ACTION_NAME.INITIALIZE)
                         })
                 })
+            }).catch((error) => {
+                this._rejectPromiseDecorator(ACTION_NAME.INITIALIZE, error)
             })
         }
 
