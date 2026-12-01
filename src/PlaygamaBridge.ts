@@ -341,7 +341,6 @@ class PlaygamaBridge {
         const options = bridgeConfig.getValues()
 
         const isBrandingRestricted = bridge.platformId === PLATFORM_ID.YANDEX
-            || bridge.platformId === PLATFORM_ID.Y8
 
         // disableLoadingLogo and showFullLoadingLogo are legacy options, used only
         // when the new ones are not set.
