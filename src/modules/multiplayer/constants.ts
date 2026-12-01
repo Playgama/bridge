@@ -150,4 +150,6 @@ export type RoomEnterMethod = typeof ROOM_ENTER_METHOD[keyof typeof ROOM_ENTER_M
 
 // Invite code: 8 chars, the first one is the prefix of the room's region.
 export const INVITE_CODE_PATTERN = /^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$/
+// Query param of the game URL with the room code of an invite link, see launchRoomId.
+export const LAUNCH_ROOM_QUERY_PARAM = 'multiplayer_room'
 export const ROOM_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
