@@ -15,10 +15,18 @@
  * along with Playgama Bridge. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { PLATFORM_ID, type PlatformId } from '../platform/constants'
+
 export const ANALYTICS_PATH = '/api/events/v3/bridge/analytics'
 export const FLUSH_INTERVAL = 30000
 
 export const CUSTOM_EVENTS_QUEUE_LIMIT = 1000
+
+// Platforms that run the game in an iframe on its own host, with the game id in the host name
+export const GAME_ID_HOST_PATTERNS: Partial<Record<PlatformId, RegExp>> = {
+    [PLATFORM_ID.CRAZY_GAMES]: /^([a-z0-9-]+)\.game-files\.crazygames\.com$/i,
+    [PLATFORM_ID.YANDEX]: /^app-(\d+)\./i,
+}
 
 export const GAMEPLAY_MILESTONES_SECONDS = [30, 60] as const
 

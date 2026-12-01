@@ -35,6 +35,7 @@ import {
     ERROR_FLUSH_DELAY,
     ERROR_QUEUE_LIMIT,
     KEEPALIVE_BODY_LIMIT,
+    GAME_ID_HOST_PATTERNS,
 } from './constants'
 import type {
     AnalyticsBridgeContract,
@@ -472,6 +473,11 @@ class AnalyticsModule extends ModuleBase<AnalyticsBridgeContract> {
             const parsedUrl = new URL(url)
             const parts = parsedUrl.pathname.split('/').filter(Boolean)
             const { platformId } = this._platformBridge
+
+            const hostMatch = GAME_ID_HOST_PATTERNS[platformId]?.exec(parsedUrl.hostname)
+            if (hostMatch) {
+                return hostMatch[1]
+            }
 
             const urlPatternMap: Partial<Record<PlatformId, { pathKey: string }>> = {
                 [PLATFORM_ID.YANDEX]: { pathKey: 'app' },
