@@ -7,7 +7,7 @@ import type { MultiplayerSyncOptions } from '../../../src/modules/multiplayer/ty
 import type { MultiplayerState } from '../../../src/modules/multiplayer/transport/types'
 
 const runtime = vi.hoisted(() => ({ createRoom: vi.fn(), joinRoom: vi.fn(), joinOrCreateRoom: vi.fn() }))
-vi.mock('../../../src/modules/multiplayer/transport/Runtime', () => ({ default: vi.fn(() => runtime) }))
+vi.mock('../../../src/modules/multiplayer/transport/Runtime', () => ({ default: vi.fn(function () { return runtime }) }))
 vi.mock('../../../src/lib/bridge-config', () => ({ default: { getValues: () => ({ saas: { publicToken: 'test' } }) } }))
 
 function room() {
