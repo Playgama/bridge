@@ -92,7 +92,7 @@ function createMockRTCPeerConnection() {
         mockPc.remoteDescription = description
     })
 
-    global.RTCPeerConnection = vi.fn().mockImplementation(() => mockPc) as unknown as typeof RTCPeerConnection
+    global.RTCPeerConnection = vi.fn().mockImplementation(function () { return mockPc }) as unknown as typeof RTCPeerConnection
     return mockPc
 }
 
@@ -103,9 +103,9 @@ describe('Recorder', () => {
         vi.restoreAllMocks()
         HTMLCanvasElement.prototype.captureStream = vi.fn()
         global.RTCSessionDescription = vi.fn().mockImplementation(
-            (desc) => desc,
+            function (desc) { return desc },
         ) as unknown as typeof RTCSessionDescription
-        global.RTCIceCandidate = vi.fn().mockImplementation((c) => c) as unknown as typeof RTCIceCandidate
+        global.RTCIceCandidate = vi.fn().mockImplementation(function (c) { return c }) as unknown as typeof RTCIceCandidate
     })
 
     afterEach(() => {
@@ -236,7 +236,7 @@ describe('Recorder', () => {
             canvas.captureStream = vi.fn().mockReturnValue({
                 getTracks: () => [{ stop }],
             })
-            global.RTCPeerConnection = vi.fn().mockImplementation(() => {
+            global.RTCPeerConnection = vi.fn().mockImplementation(function () {
                 throw new Error('Peer connection creation failed')
             }) as unknown as typeof RTCPeerConnection
 
@@ -373,8 +373,8 @@ describe('Recorder', () => {
                 type: 'offer',
             })
             global.RTCPeerConnection = vi.fn()
-                .mockImplementationOnce(() => firstPc)
-                .mockImplementationOnce(() => secondPc) as unknown as typeof RTCPeerConnection
+                .mockImplementationOnce(function () { return firstPc })
+                .mockImplementationOnce(function () { return secondPc }) as unknown as typeof RTCPeerConnection
             const onOffer = vi.fn()
             const onIceCandidate = vi.fn()
             const onStarted = vi.fn()
@@ -562,8 +562,8 @@ describe('Recorder', () => {
             const firstPc = createMockRTCPeerConnection()
             const secondPc = createMockRTCPeerConnection()
             global.RTCPeerConnection = vi.fn()
-                .mockImplementationOnce(() => firstPc)
-                .mockImplementationOnce(() => secondPc) as unknown as typeof RTCPeerConnection
+                .mockImplementationOnce(function () { return firstPc })
+                .mockImplementationOnce(function () { return secondPc }) as unknown as typeof RTCPeerConnection
 
             const module = createRecorder()
             await module.startCapture()
