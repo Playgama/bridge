@@ -1,6 +1,6 @@
 {
     "name": "@playgama/bridge",
-    "version": "2.5.0",
+    "version": "2.5.1",
     "description": "One SDK for cross-platform publishing HTML5 games",
     "main": "dist/playgama-bridge.cjs.js",
     "module": "dist/playgama-bridge.esm.mjs",
@@ -82,12 +82,16 @@
         "eslint-plugin-sort-class-members": "^1.21.0",
         "eslint-webpack-plugin": "^4.0.1",
         "jsdom": "^24.0.0",
+        "terser-webpack-plugin": "^5.6.1",
         "ts-loader": "^9.5.7",
         "ts-node": "^10.9.2",
         "typescript": "^5.9.3",
-        "vitest": "^1.6.0",
+        "vitest": "^4.1.12",
         "webpack": "^5.70.0",
-        "webpack-cli": "^4.9.2",
-        "webpack-dev-server": "^4.15.2"
+        "webpack-cli": "^6.0.1",
+        "webpack-dev-server": "^5.2.7"
+    },
+    "overrides": {
+        "websocket-driver": "^0.8.3"
     }
 }

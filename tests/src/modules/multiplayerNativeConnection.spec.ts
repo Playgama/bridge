@@ -12,7 +12,7 @@ const receive = (bytes: number[]) => socket.onmessage!({ data: new Uint8Array(by
 
 beforeEach(() => {
     vi.clearAllMocks()
-    vi.stubGlobal('WebSocket', vi.fn(() => {
+    vi.stubGlobal('WebSocket', vi.fn(function () {
         socket = { send: vi.fn(), close: vi.fn() }
         return socket
     }))

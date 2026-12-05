@@ -21,6 +21,12 @@ import { getPaymentsProductPlatformData } from '../modules/payments'
 import { DEFAULT_PRICE_CURRENCY_CODE, GAM_PER_USD } from '../modules/payments/constants'
 import type { AnyRecord } from '../utils'
 
+interface StandaloneSdk {
+    analytics?: {
+        send?: (eventName: string) => void
+    }
+}
+
 class StandalonePlatformBridge extends PlaygamaPlatformBridge {
     get platformId(): PlatformId {
         return PLATFORM_ID.STANDALONE
@@ -66,6 +72,12 @@ class StandalonePlatformBridge extends PlaygamaPlatformBridge {
         })
 
         return Promise.resolve(updatedProducts)
+    }
+
+    // analytics
+    sendAnalyticsEvent(eventName: string): void {
+        const sdk = this._platformSdk as StandaloneSdk | null
+        sdk?.analytics?.send?.(eventName)
     }
 
     protected _configureAdFrequency(): Promise<void> {

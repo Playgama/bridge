@@ -21,7 +21,7 @@ function jsonResponse(data: unknown, status = 200) {
 }
 
 function calls(): FetchCall[] {
-    return fetchMock.mock.calls.map(([url, init]: [string, RequestInit]) => ({
+    return (fetchMock.mock.calls as [string, RequestInit][]).map(([url, init]) => ({
         url,
         method: init.method ?? 'GET',
         body: init.body ? JSON.parse(init.body as string) : undefined,
