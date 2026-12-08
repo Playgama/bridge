@@ -80,6 +80,12 @@ interface PlaygamaRoomInvite extends AnyRecord {
     type: string
 }
 
+// Room the portal builds a share link for.
+interface PlaygamaRoomLink {
+    roomId: string
+    type: string
+}
+
 // The room the player is in, reported to the portal on every change.
 interface PlaygamaRoomStatus {
     id: string
@@ -162,6 +168,9 @@ interface PlaygamaSdk {
     multiplayerService?: {
         getIsInviteToRoomSupported?: () => boolean
         inviteToRoom?: (invite: PlaygamaRoomInvite) => Promise<unknown>
+        getIsInviteLinkSupported?: () => boolean
+        // Link to the game page with the room code, built by the portal for its current locale.
+        getInviteLink?: (room: PlaygamaRoomLink) => Promise<string> | string
         // Room code of the invite link the game was opened with.
         getLaunchRoomId?: () => string | null
         setCurrentRoom?: (room: PlaygamaRoomStatus | null) => void
@@ -259,6 +268,10 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
     // multiplayer
     get isMultiplayerRoomInviteSupported(): boolean {
         return this.#isSupported(this.#multiplayerService, 'inviteToRoom', 'getIsInviteToRoomSupported')
+    }
+
+    get isMultiplayerRoomInviteLinkSupported(): boolean {
+        return this.#isSupported(this.#multiplayerService, 'getInviteLink', 'getIsInviteLinkSupported')
     }
 
     get multiplayerLaunchRoomId(): string | null {
@@ -710,6 +723,17 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
     // multiplayer
     multiplayerInviteToRoom(invite: PlaygamaRoomInvite): Promise<unknown> {
         return this.#call(this.#multiplayerService, 'inviteToRoom', ACTION_NAME.INVITE_TO_ROOM, invite)
+    }
+
+    getMultiplayerRoomInviteLink(room: PlaygamaRoomLink): Promise<string> {
+        return this.#call(this.#multiplayerService, 'getInviteLink', ACTION_NAME.GET_ROOM_INVITE_LINK, room)
+            .then((link) => {
+                if (typeof link !== 'string' || !link) {
+                    throw new Error('Invalid room invite link')
+                }
+
+                return link
+            })
     }
 
     notifyMultiplayerRoomChanged(room: PlaygamaRoomStatus | null): void {
