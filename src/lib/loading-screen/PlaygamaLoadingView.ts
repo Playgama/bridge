@@ -37,20 +37,20 @@ import {
     LOADING_SCREEN_PLAYGAMA_BOUNCE_DURATION,
     LOADING_SCREEN_PLAYGAMA_BOUNCE_SCALE,
     LOADING_SCREEN_PLAYGAMA_FADE_OUT_DURATION,
+    LOADING_SCREEN_PLAYGAMA_STATE as STATE,
 } from './constants'
 import type { LoadingScreenView } from './types'
-
-const STATE = {
-    IDLE: 'idle',
-    LOADING: 'loading',
-    DONE: 'done',
-} as const
 
 // Three layers of one pill, stacked: idle (white/20% ring and logo), fill (purple
 // ring and logo, wiped in from the left) and done (purple pill, white logo).
 // Only transform and opacity move and CSS runs every step, so the browser keeps
 // animating while the game's own scripts hold the main thread.
 class PlaygamaLoadingView implements LoadingScreenView {
+    // How long the finale runs once it starts.
+    protected get finaleDuration(): number {
+        return Math.max(LOADING_SCREEN_PLAYGAMA_COLOR_DURATION, LOADING_SCREEN_PLAYGAMA_BOUNCE_DURATION)
+    }
+
     #overlay: HTMLDivElement | null = null
 
     #loader: HTMLDivElement | null = null
@@ -61,29 +61,16 @@ class PlaygamaLoadingView implements LoadingScreenView {
     #finishedAt = 0
 
     show(): void {
-        this.#injectStyles()
-
-        const logo = `<svg class="pg-loader__logo" aria-hidden="true"><use href="#${LOADING_SCREEN_PLAYGAMA_LOGO_SYMBOL_ID}"/></svg>`
-        const paths = LOADING_SCREEN_PLAYGAMA_LOGO_PATHS.map((d) => `<path d="${d}"/>`).join('')
+        const style = document.createElement('style')
+        style.textContent = this.renderStyles()
+        document.head.appendChild(style)
 
         const overlay = document.createElement('div')
         overlay.id = LOADING_SCREEN_OVERLAY_ID
         overlay.className = 'pg-loader-overlay'
         overlay.innerHTML = `
-            <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-                <symbol id="${LOADING_SCREEN_PLAYGAMA_LOGO_SYMBOL_ID}" viewBox="0 0 ${LOADING_SCREEN_PLAYGAMA_LOGO_WIDTH} ${LOADING_SCREEN_PLAYGAMA_LOGO_HEIGHT}">${paths}</symbol>
-            </svg>
-            <div class="pg-loader" role="progressbar" aria-label="Loading">
-                <div class="pg-loader__layer pg-loader__idle">${logo}</div>
-                <div class="pg-loader__fill">
-                    <div class="pg-loader__fill-in">
-                        <div class="pg-loader__layer">${logo}</div>
-                    </div>
-                </div>
-                <div class="pg-loader__done">
-                    <div class="pg-loader__layer">${logo}</div>
-                </div>
-            </div>
+            <svg width="0" height="0" style="position:absolute" aria-hidden="true">${this.renderSymbols()}</svg>
+            ${this.renderLoader()}
         `
         document.body.appendChild(overlay)
 
@@ -113,8 +100,7 @@ class PlaygamaLoadingView implements LoadingScreenView {
             + LOADING_SCREEN_PLAYGAMA_FINISH_EXTRA_DURATION * left)
         const finale = finish * LOADING_SCREEN_PLAYGAMA_FINALE_START
 
-        this.#finishedAt = performance.now() + finale
-            + Math.max(LOADING_SCREEN_PLAYGAMA_COLOR_DURATION, LOADING_SCREEN_PLAYGAMA_BOUNCE_DURATION)
+        this.#finishedAt = performance.now() + finale + this.finaleDuration
 
         loader.style.setProperty('--pg-finish', `${finish}ms`)
         loader.dataset.state = STATE.DONE
@@ -137,9 +123,35 @@ class PlaygamaLoadingView implements LoadingScreenView {
         })
     }
 
-    #injectStyles(): void {
-        const style = document.createElement('style')
-        style.textContent = `
+    protected renderLogo(symbolId = LOADING_SCREEN_PLAYGAMA_LOGO_SYMBOL_ID): string {
+        return `<svg class="pg-loader__logo" aria-hidden="true"><use href="#${symbolId}"/></svg>`
+    }
+
+    // Shared SVG definitions, placed once in the overlay.
+    protected renderSymbols(): string {
+        const paths = LOADING_SCREEN_PLAYGAMA_LOGO_PATHS.map((d) => `<path d="${d}"/>`).join('')
+        return `<symbol id="${LOADING_SCREEN_PLAYGAMA_LOGO_SYMBOL_ID}" viewBox="0 0 ${LOADING_SCREEN_PLAYGAMA_LOGO_WIDTH} ${LOADING_SCREEN_PLAYGAMA_LOGO_HEIGHT}">${paths}</symbol>`
+    }
+
+    protected renderLoader(): string {
+        const logo = this.renderLogo()
+        return `
+            <div class="pg-loader" role="progressbar" aria-label="Loading">
+                <div class="pg-loader__layer pg-loader__idle">${logo}</div>
+                <div class="pg-loader__fill">
+                    <div class="pg-loader__fill-in">
+                        <div class="pg-loader__layer">${logo}</div>
+                    </div>
+                </div>
+                <div class="pg-loader__done">
+                    <div class="pg-loader__layer">${logo}</div>
+                </div>
+            </div>
+        `
+    }
+
+    protected renderStyles(): string {
+        return `
             .pg-loader-overlay {
                 position: absolute;
                 top: 0px;
@@ -151,6 +163,7 @@ class PlaygamaLoadingView implements LoadingScreenView {
                 justify-content: center;
                 background: ${LOADING_SCREEN_PLAYGAMA_BACKGROUND_COLOR};
                 z-index: 9999999;
+                overflow: hidden;
                 transition: opacity ${LOADING_SCREEN_PLAYGAMA_FADE_OUT_DURATION}ms ease;
             }
 
@@ -271,7 +284,6 @@ class PlaygamaLoadingView implements LoadingScreenView {
                 }
             }
         `
-        document.head.appendChild(style)
     }
 }
 

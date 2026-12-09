@@ -27,6 +27,7 @@ import type { LoadingScreenView } from './types'
 import LogoLoadingView from './LogoLoadingView'
 import RingLoadingView from './RingLoadingView'
 import PlaygamaLoadingView from './PlaygamaLoadingView'
+import XmasLoadingView from './XmasLoadingView'
 
 export interface LoadingScreenOptions {
     type?: LoadingScreenType
@@ -107,6 +108,8 @@ class LoadingScreen {
                 const preset = LOADING_SCREEN_LOGO_PRESETS[logo] ?? LOADING_SCREEN_LOGO_PRESETS[LOADING_LOGO_TYPE.FULL]
                 return new LogoLoadingView(preset, showLoadingText)
             }
+            case LOADING_SCREEN_TYPE.XMAS:
+                return new XmasLoadingView()
             default:
                 return new PlaygamaLoadingView()
         }
