@@ -140,6 +140,9 @@ export interface MultiplayerRoomInvite extends RoomInviteOptions {
     type: MultiplayerType
 }
 
+// Room the platform builds a share link for, see multiplayer.getInviteLink().
+export type MultiplayerRoomLink = Pick<MultiplayerRoomInvite, 'roomId' | 'type'>
+
 // The room the player is in, reported to the platform on every change (null after leaving),
 // so the platform can offer its own room invite outside of the game.
 export interface MultiplayerRoomStatus {

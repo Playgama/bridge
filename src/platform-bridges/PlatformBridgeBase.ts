@@ -44,7 +44,7 @@ import {
 import { LEADERBOARD_TYPE, type LeaderboardType } from '../modules/leaderboards/constants'
 import type { NormalizedAchievement } from '../modules/achievements/types'
 import type { ScheduledNotification } from '../modules/notifications/types'
-import type { MultiplayerRoomInvite, MultiplayerRoomStatus } from '../modules/multiplayer/types'
+import type { MultiplayerRoomInvite, MultiplayerRoomLink, MultiplayerRoomStatus } from '../modules/multiplayer/types'
 import { LAUNCH_ROOM_QUERY_PARAM } from '../modules/multiplayer/constants'
 import { internalAnalytics } from '../modules/analytics'
 import {
@@ -139,6 +139,10 @@ class PlatformBridgeBase {
 
     // multiplayer
     get isMultiplayerRoomInviteSupported(): boolean {
+        return false
+    }
+
+    get isMultiplayerRoomInviteLinkSupported(): boolean {
         return false
     }
 
@@ -576,6 +580,10 @@ class PlatformBridgeBase {
 
     // multiplayer
     multiplayerInviteToRoom(_invite: MultiplayerRoomInvite): Promise<unknown> {
+        return Promise.reject()
+    }
+
+    getMultiplayerRoomInviteLink(_room: MultiplayerRoomLink): Promise<string> {
         return Promise.reject()
     }
 

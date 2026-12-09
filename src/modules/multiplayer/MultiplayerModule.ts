@@ -65,6 +65,7 @@ import type {
     MultiplayerRoom,
     MultiplayerRoomInfo,
     MultiplayerRoomInvite,
+    MultiplayerRoomLink,
     MultiplayerRoomStatus,
     MultiplayerSendOptions,
     MultiplayerSyncOptions,
@@ -78,8 +79,10 @@ export interface MultiplayerBridgeContract extends PlatformBridgeLike {
     playerId: string | null
     playerName: string | null
     isMultiplayerRoomInviteSupported: boolean
+    isMultiplayerRoomInviteLinkSupported: boolean
     multiplayerLaunchRoomId: string | null
     multiplayerInviteToRoom(invite: MultiplayerRoomInvite): Promise<unknown>
+    getMultiplayerRoomInviteLink(room: MultiplayerRoomLink): Promise<string>
     notifyMultiplayerRoomChanged(room: MultiplayerRoomStatus | null): void
 }
 
@@ -160,6 +163,11 @@ class MultiplayerModule extends ModuleBase<MultiplayerBridgeContract> {
     // The platform can share a link to the current room, see inviteToRoom().
     get isInviteSupported(): boolean {
         return this.isSupported && this._platformBridge.isMultiplayerRoomInviteSupported
+    }
+
+    // The platform can build a link to the current room, see getInviteLink().
+    get isInviteLinkSupported(): boolean {
+        return this.isSupported && this._platformBridge.isMultiplayerRoomInviteLinkSupported
     }
 
     // Room code from the invite link the game was opened with: pass it to joinRoom().
@@ -346,6 +354,21 @@ class MultiplayerModule extends ModuleBase<MultiplayerBridgeContract> {
         }
 
         return this._platformBridge.multiplayerInviteToRoom({ ...options, roomId: room.id, type: room.type })
+    }
+
+    // Link to the current room for the game to share in any way: whoever opens it
+    // starts the game with the room code in launchRoomId.
+    getInviteLink(): Promise<string> {
+        if (!this.isInviteLinkSupported) {
+            return Promise.reject(new BridgeError(ERROR_CODE.MULTIPLAYER_NOT_SUPPORTED))
+        }
+
+        const { room } = this
+        if (!room) {
+            return Promise.reject(new BridgeError(ERROR_CODE.MULTIPLAYER_NOT_IN_ROOM))
+        }
+
+        return this._platformBridge.getMultiplayerRoomInviteLink({ roomId: room.id, type: room.type })
     }
 
     leaveRoom(): void {

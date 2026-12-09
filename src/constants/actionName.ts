@@ -30,6 +30,7 @@ export const ACTION_NAME = {
     GET_POST_VISIT_REWARD: 'get_post_visit_reward',
     GET_POST_AUTHOR_REWARD: 'get_post_author_reward',
     INVITE_TO_ROOM: 'invite_to_room',
+    GET_ROOM_INVITE_LINK: 'get_room_invite_link',
     LEADERBOARDS_SET_SCORE: 'leaderboards_set_score',
     LEADERBOARDS_GET_ENTRIES: 'leaderboards_get_entries',
     LEADERBOARDS_SHOW_NATIVE_POPUP: 'leaderboards_show_native_popup',
