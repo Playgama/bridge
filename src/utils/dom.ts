@@ -25,11 +25,15 @@ export function applyBrowserDefaultsProtection(): void {
     const style = document.createElement('style')
     style.id = BROWSER_DEFAULTS_PROTECTION_ID
     style.textContent = `
-        html, body {
+        html, body, canvas {
             -webkit-user-select: none;
             user-select: none;
             -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
             overscroll-behavior: contain;
+            touch-action: manipulation;
         }
         input, textarea, [contenteditable] {
             -webkit-user-select: text;
@@ -39,4 +43,7 @@ export function applyBrowserDefaultsProtection(): void {
     `
     document.head.appendChild(style)
     document.addEventListener('contextmenu', (e) => e.preventDefault())
+    document.addEventListener('selectstart', (e) => e.preventDefault())
+    // iOS Safari only: pinch zoom of the page
+    document.addEventListener('gesturestart', (e) => e.preventDefault())
 }
