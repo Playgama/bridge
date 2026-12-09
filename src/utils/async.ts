@@ -40,3 +40,8 @@ export const waitFor = function waitFor(...args: string[]): Promise<void> {
         }, 100)
     })
 }
+
+// Resolves after the given time, at once for zero or less.
+export const wait = (ms: number): Promise<void> => new Promise((resolve) => {
+    setTimeout(resolve, Math.max(0, ms))
+})

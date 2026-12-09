@@ -57,6 +57,17 @@ export const LOADING_SCREEN_HINT_ID = 'loading-hint'
 // hide gate (the branded loading sound) before hiding anyway.
 export const LOADING_SCREEN_HIDE_GATE_TIMEOUT = 3000
 
+// After 100% the screen holds until the game sends game_ready, or this long at most:
+// some games never send it.
+export const LOADING_SCREEN_GAME_READY_TIMEOUT = 5000
+
+// The last sweep and the finale start only once frames run smoothly again: a heavy first
+// frame of the game would otherwise swallow them. Smooth = this many frames in a row no
+// longer than the interval; the wait gives up after the timeout (rAF stops in hidden tabs).
+export const LOADING_SCREEN_SMOOTH_FRAMES = 2
+export const LOADING_SCREEN_SMOOTH_FRAME_INTERVAL = 50
+export const LOADING_SCREEN_SMOOTH_FRAMES_TIMEOUT = 2000
+
 const LOGO_PRESET_STYLE = {
     fillColor: '#aa76ff',
     strokeColor: '#aa76ff',
@@ -141,7 +152,7 @@ export const LOADING_SCREEN_RING_FONT_URL = 'data:font/woff2;base64,d09GMgABAAAA
 
 // Playgama loader: the "playgama" wordmark in a pill that wipes purple from the left.
 // The game reports no real progress here, so the wipe runs on time and stops at 90%;
-// 100% sends it to the end, then the pill colours in and bounces once.
+// 100% sends it to the end and holds it; game_ready colours the pill in and bounces it once.
 export const LOADING_SCREEN_PLAYGAMA_BACKGROUND_COLOR = '#1D1C26'
 export const LOADING_SCREEN_PLAYGAMA_IDLE_COLOR = 'rgba(255, 255, 255, 0.2)'
 export const LOADING_SCREEN_PLAYGAMA_ACCENT_COLOR = '#9747FF'
@@ -168,8 +179,6 @@ export const LOADING_SCREEN_PLAYGAMA_LOADING_EASE = 'cubic-bezier(0.03, 0.55, 0.
 export const LOADING_SCREEN_PLAYGAMA_FINISH_BASE_DURATION = 320
 export const LOADING_SCREEN_PLAYGAMA_FINISH_EXTRA_DURATION = 380
 export const LOADING_SCREEN_PLAYGAMA_FINISH_EASE = 'cubic-bezier(0.45, 0.2, 0.25, 1)'
-// The finale (colour-in and bounce) starts when the last sweep is this far through.
-export const LOADING_SCREEN_PLAYGAMA_FINALE_START = 0.8
 export const LOADING_SCREEN_PLAYGAMA_COLOR_DURATION = 200
 export const LOADING_SCREEN_PLAYGAMA_COLOR_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
 export const LOADING_SCREEN_PLAYGAMA_BOUNCE_DURATION = 400
@@ -178,6 +187,7 @@ export const LOADING_SCREEN_PLAYGAMA_FADE_OUT_DURATION = 400
 export const LOADING_SCREEN_PLAYGAMA_STATE = {
     IDLE: 'idle',
     LOADING: 'loading',
+    FILLED: 'filled',
     DONE: 'done',
 } as const
 
@@ -192,7 +202,7 @@ export const LOADING_SCREEN_XMAS_GOLDEN_COLOR = 'rgb(255, 200, 80)'
 export const LOADING_SCREEN_XMAS_LETTER_SYMBOL_ID = 'pg-loader-letter'
 export const LOADING_SCREEN_XMAS_LOGO_CLIP_ID = 'pg-loader-logo-clip'
 export const LOADING_SCREEN_XMAS_RING_CLIP_ID = 'pg-loader-ring-clip'
-// The burst starts this long after the finale and the confetti flies this long.
+// The burst starts this long after the finale starts and the confetti flies this long.
 export const LOADING_SCREEN_XMAS_BURST_DELAY = 1000
 export const LOADING_SCREEN_XMAS_BURST_DURATION = 220
 export const LOADING_SCREEN_XMAS_BURST_SCALE = 1.18

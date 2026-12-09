@@ -101,7 +101,7 @@ class XmasLoadingView extends PlaygamaLoadingView {
 
     protected renderStyles(): string {
         const done = `.pg-xmas[data-state="${STATE.DONE}"]`
-        const burstDelay = `calc(var(--pg-finale) + ${LOADING_SCREEN_XMAS_BURST_DELAY}ms)`
+        const burstDelay = `${LOADING_SCREEN_XMAS_BURST_DELAY}ms`
 
         return `
             ${super.renderStyles()}

@@ -31,7 +31,6 @@ import {
     LOADING_SCREEN_PLAYGAMA_FINISH_BASE_DURATION,
     LOADING_SCREEN_PLAYGAMA_FINISH_EXTRA_DURATION,
     LOADING_SCREEN_PLAYGAMA_FINISH_EASE,
-    LOADING_SCREEN_PLAYGAMA_FINALE_START,
     LOADING_SCREEN_PLAYGAMA_COLOR_DURATION,
     LOADING_SCREEN_PLAYGAMA_COLOR_EASE,
     LOADING_SCREEN_PLAYGAMA_BOUNCE_DURATION,
@@ -40,6 +39,7 @@ import {
     LOADING_SCREEN_PLAYGAMA_STATE as STATE,
 } from './constants'
 import type { LoadingScreenView } from './types'
+import { wait } from '../../utils/async'
 
 // Three layers of one pill, stacked: idle (white/20% ring and logo), fill (purple
 // ring and logo, wiped in from the left) and done (purple pill, white logo).
@@ -57,8 +57,8 @@ class PlaygamaLoadingView implements LoadingScreenView {
 
     #fill: HTMLDivElement | null = null
 
-    // When the finale (colour-in and bounce) is over.
-    #finishedAt = 0
+    // When the last sweep reaches the end.
+    #filledAt = 0
 
     show(): void {
         const style = document.createElement('style')
@@ -86,11 +86,11 @@ class PlaygamaLoadingView implements LoadingScreenView {
         }
     }
 
-    // The wipe runs on time, only 100% matters: it sends the wipe to the end.
+    // The wipe runs on time, only 100% matters: it sends the wipe to the end and holds it there.
     setProgress(progress: number): void {
         const loader = this.#loader
         const fill = this.#fill
-        if (progress < 100 || !loader || !fill || loader.dataset.state === STATE.DONE) {
+        if (progress < 100 || !loader || !fill || loader.dataset.state !== STATE.LOADING) {
             return
         }
 
@@ -98,29 +98,31 @@ class PlaygamaLoadingView implements LoadingScreenView {
         const left = fill.offsetWidth > 0 ? Math.min(1, Math.max(0, -offset / fill.offsetWidth)) : 1
         const finish = Math.round(LOADING_SCREEN_PLAYGAMA_FINISH_BASE_DURATION
             + LOADING_SCREEN_PLAYGAMA_FINISH_EXTRA_DURATION * left)
-        const finale = finish * LOADING_SCREEN_PLAYGAMA_FINALE_START
 
-        this.#finishedAt = performance.now() + finale + this.finaleDuration
+        this.#filledAt = performance.now() + finish
 
         loader.style.setProperty('--pg-finish', `${finish}ms`)
-        loader.dataset.state = STATE.DONE
+        loader.dataset.state = STATE.FILLED
     }
 
+    // Plays the finale once the sweep has reached the end, then fades the screen out.
     hide(): Promise<void> {
         const overlay = this.#overlay
-        if (!overlay) {
+        const loader = this.#loader
+        if (!overlay || !loader) {
             return Promise.resolve()
         }
 
-        return new Promise((resolve) => {
-            setTimeout(() => {
+        return wait(this.#filledAt - performance.now())
+            .then(() => {
+                loader.dataset.state = STATE.DONE
+                return wait(this.finaleDuration)
+            })
+            .then(() => {
                 overlay.classList.add('pg-loader-fade-out')
-                setTimeout(() => {
-                    overlay.remove()
-                    resolve()
-                }, LOADING_SCREEN_PLAYGAMA_FADE_OUT_DURATION)
-            }, Math.max(0, this.#finishedAt - performance.now()))
-        })
+                return wait(LOADING_SCREEN_PLAYGAMA_FADE_OUT_DURATION)
+            })
+            .then(() => overlay.remove())
     }
 
     protected renderLogo(symbolId = LOADING_SCREEN_PLAYGAMA_LOGO_SYMBOL_ID): string {
@@ -176,7 +178,6 @@ class PlaygamaLoadingView implements LoadingScreenView {
                 --pg-time: 0s;
                 --pg-ease: linear;
                 --pg-finish: ${LOADING_SCREEN_PLAYGAMA_FINISH_BASE_DURATION + LOADING_SCREEN_PLAYGAMA_FINISH_EXTRA_DURATION}ms;
-                --pg-finale: calc(var(--pg-finish) * ${LOADING_SCREEN_PLAYGAMA_FINALE_START});
                 /* One mockup pixel: 1/600 of the view's smaller side. */
                 --pg-u: calc(100vmin / 600);
                 position: relative;
@@ -251,21 +252,25 @@ class PlaygamaLoadingView implements LoadingScreenView {
                 --pg-ease: ${LOADING_SCREEN_PLAYGAMA_LOADING_EASE};
             }
 
+            .pg-loader[data-state="${STATE.FILLED}"],
             .pg-loader[data-state="${STATE.DONE}"] {
                 --pg-fill: 1;
                 --pg-time: var(--pg-finish);
                 --pg-ease: ${LOADING_SCREEN_PLAYGAMA_FINISH_EASE};
-                animation: pg-loader-pop ${LOADING_SCREEN_PLAYGAMA_BOUNCE_DURATION}ms var(--pg-finale) both;
+            }
+
+            .pg-loader[data-state="${STATE.DONE}"] {
+                animation: pg-loader-pop ${LOADING_SCREEN_PLAYGAMA_BOUNCE_DURATION}ms both;
             }
 
             .pg-loader[data-state="${STATE.DONE}"] .pg-loader__done {
                 opacity: 1;
-                transition: opacity ${LOADING_SCREEN_PLAYGAMA_COLOR_DURATION}ms ${LOADING_SCREEN_PLAYGAMA_COLOR_EASE} var(--pg-finale);
+                transition: opacity ${LOADING_SCREEN_PLAYGAMA_COLOR_DURATION}ms ${LOADING_SCREEN_PLAYGAMA_COLOR_EASE};
             }
 
             .pg-loader[data-state="${STATE.DONE}"] .pg-loader__idle,
             .pg-loader[data-state="${STATE.DONE}"] .pg-loader__fill {
-                animation: pg-loader-hide 0s calc(var(--pg-finale) + ${LOADING_SCREEN_PLAYGAMA_COLOR_DURATION}ms) forwards;
+                animation: pg-loader-hide 0s ${LOADING_SCREEN_PLAYGAMA_COLOR_DURATION}ms forwards;
             }
 
             @keyframes pg-loader-pop {
