@@ -18,6 +18,7 @@
 export const ACTION_NAME = {
     INITIALIZE: 'initialize',
     AUTHORIZE_PLAYER: 'authorize_player',
+    EDIT_PLAYER_PROFILE: 'edit_player_profile',
     SHARE: 'share',
     INVITE_FRIENDS: 'invite_friends',
     JOIN_COMMUNITY: 'join_community',

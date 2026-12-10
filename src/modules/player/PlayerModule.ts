@@ -31,7 +31,9 @@ export interface PlayerBridgeContract extends PlatformBridgeLike {
     playerName: string | null
     playerPhotos: string[]
     playerExtra: AnyRecord
+    isPlayerEditProfileSupported: boolean
     authorizePlayer(options?: PlayerAuthorizeOptions): Promise<unknown>
+    editPlayerProfile(): Promise<unknown>
 }
 
 class PlayerModule extends ModuleBase<PlayerBridgeContract> {
@@ -67,6 +69,10 @@ class PlayerModule extends ModuleBase<PlayerBridgeContract> {
         return this._platformBridge.playerExtra
     }
 
+    get isEditProfileSupported(): boolean {
+        return this._platformBridge.isPlayerEditProfileSupported
+    }
+
     authorize(options?: PlayerAuthorizeOptions): Promise<unknown> {
         const resolvedOptions = resolvePlatformOptions(options, this._platformBridge.platformId)
 
@@ -78,6 +84,15 @@ class PlayerModule extends ModuleBase<PlayerBridgeContract> {
         // Not awaited, so the platform auth prompt still opens within the user gesture.
         storageModule.flush()
         return this._platformBridge.authorizePlayer(resolvedOptions)
+    }
+
+    // Opens the platform profile editor; on success name and photos hold the saved values.
+    editProfile(): Promise<unknown> {
+        if (!this.isEditProfileSupported) {
+            return Promise.reject()
+        }
+
+        return this._platformBridge.editPlayerProfile()
     }
 }
 
