@@ -80,16 +80,18 @@ class PlayerModule extends ModuleBase<PlayerBridgeContract> {
             return Promise.reject()
         }
 
-        // Unsent storage changes belong to the current player: send them before the player changes.
-        // Not awaited, so the platform auth prompt still opens within the user gesture.
         storageModule.flush()
         return this._platformBridge.authorizePlayer(resolvedOptions)
     }
 
-    // Opens the platform profile editor; on success name and photos hold the saved values.
     editProfile(): Promise<unknown> {
         if (!this.isEditProfileSupported) {
             return Promise.reject()
+        }
+
+        if (!this.isAuthorized && this.isAuthorizationSupported) {
+            return this.authorize()
+                .then(() => this._platformBridge.editPlayerProfile())
         }
 
         return this._platformBridge.editPlayerProfile()
