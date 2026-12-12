@@ -31,7 +31,9 @@ export interface PlayerBridgeContract extends PlatformBridgeLike {
     playerName: string | null
     playerPhotos: string[]
     playerExtra: AnyRecord
+    isPlayerEditProfileSupported: boolean
     authorizePlayer(options?: PlayerAuthorizeOptions): Promise<unknown>
+    editPlayerProfile(): Promise<unknown>
 }
 
 class PlayerModule extends ModuleBase<PlayerBridgeContract> {
@@ -67,6 +69,10 @@ class PlayerModule extends ModuleBase<PlayerBridgeContract> {
         return this._platformBridge.playerExtra
     }
 
+    get isEditProfileSupported(): boolean {
+        return this._platformBridge.isPlayerEditProfileSupported
+    }
+
     authorize(options?: PlayerAuthorizeOptions): Promise<unknown> {
         const resolvedOptions = resolvePlatformOptions(options, this._platformBridge.platformId)
 
@@ -74,10 +80,21 @@ class PlayerModule extends ModuleBase<PlayerBridgeContract> {
             return Promise.reject()
         }
 
-        // Unsent storage changes belong to the current player: send them before the player changes.
-        // Not awaited, so the platform auth prompt still opens within the user gesture.
         storageModule.flush()
         return this._platformBridge.authorizePlayer(resolvedOptions)
+    }
+
+    editProfile(): Promise<unknown> {
+        if (!this.isEditProfileSupported) {
+            return Promise.reject()
+        }
+
+        if (!this.isAuthorized && this.isAuthorizationSupported) {
+            return this.authorize()
+                .then(() => this._platformBridge.editPlayerProfile())
+        }
+
+        return this._platformBridge.editPlayerProfile()
     }
 }
 

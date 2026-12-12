@@ -176,6 +176,10 @@ class PlatformBridgeBase {
         return this._playerExtra
     }
 
+    get isPlayerEditProfileSupported(): boolean {
+        return false
+    }
+
     // storage
     get isPlatformStorageAvailable(): boolean {
         return this._isPlatformStorageAvailable
@@ -429,6 +433,11 @@ class PlatformBridgeBase {
     // Platforms that expose a catalog (isPlatformGamesListSupported) override this.
     getGamesList(): Promise<unknown[]> {
         return Promise.resolve([])
+    }
+
+    // player
+    editPlayerProfile(): Promise<unknown> {
+        return Promise.reject()
     }
 
     // cloud storage — each platform that supports it implements these three methods itself
