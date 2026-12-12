@@ -22,6 +22,9 @@ export function applyBrowserDefaultsProtection(): void {
         return
     }
 
+    // No touch-action here. This style is added after the game's own CSS and would replace
+    // a game's `touch-action: none` on html or body; Chrome on Android then takes a drag
+    // over the game for a page scroll and cancels the game's pointer (pointercancel).
     const style = document.createElement('style')
     style.id = BROWSER_DEFAULTS_PROTECTION_ID
     style.textContent = `
@@ -33,7 +36,6 @@ export function applyBrowserDefaultsProtection(): void {
         }
         html, body {
             overscroll-behavior: contain;
-            touch-action: manipulation;
         }
         input, textarea, [contenteditable] {
             -webkit-user-select: text;

@@ -34,8 +34,8 @@ describe('applyBrowserDefaultsProtection', () => {
         expect(css).toContain('html, body, canvas {')
         expect(css).toContain('-webkit-touch-callout: none;')
         expect(css).toContain('-webkit-tap-highlight-color: transparent;')
-        expect(css).toContain('touch-action: manipulation;')
-        expect(css).not.toContain('touch-action: none')
+        // A touch-action here would override the game's own touch-action on html or body.
+        expect(css).not.toContain('touch-action')
     })
 
     test('cancels the context menu', () => {
