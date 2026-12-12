@@ -16,7 +16,14 @@ function append<T extends Node>(node: T): T {
 }
 
 describe('applyBrowserDefaultsProtection', () => {
+    let gameStyle: HTMLStyleElement
+
     beforeAll(() => {
+        // The game's own CSS is already on the page when Bridge initializes.
+        gameStyle = document.createElement('style')
+        gameStyle.textContent = 'body { touch-action: none; }'
+        document.head.appendChild(gameStyle)
+
         applyBrowserDefaultsProtection()
     })
 
@@ -34,8 +41,15 @@ describe('applyBrowserDefaultsProtection', () => {
         expect(css).toContain('html, body, canvas {')
         expect(css).toContain('-webkit-touch-callout: none;')
         expect(css).toContain('-webkit-tap-highlight-color: transparent;')
-        expect(css).toContain('touch-action: manipulation;')
-        expect(css).not.toContain('touch-action: none')
+        // A touch-action here would override the game's own touch-action on html or body.
+        expect(css).not.toContain('touch-action')
+    })
+
+    test('goes before the game\'s own styles, so the game\'s rules win', () => {
+        const style = document.getElementById(STYLE_ID)
+
+        expect(document.head.firstElementChild).toBe(style)
+        expect(Array.from(document.head.children).indexOf(gameStyle)).toBeGreaterThan(0)
     })
 
     test('cancels the context menu', () => {
