@@ -22,9 +22,11 @@ export function applyBrowserDefaultsProtection(): void {
         return
     }
 
-    // No touch-action here. This style is added after the game's own CSS and would replace
-    // a game's `touch-action: none` on html or body; Chrome on Android then takes a drag
-    // over the game for a page scroll and cancels the game's pointer (pointercancel).
+    // These are defaults for games that set nothing themselves. The style goes first in <head>,
+    // so any rule of the game's own on the same element comes later and wins.
+    // No touch-action here: a game that sets `touch-action: none` on html or body must keep it
+    // (otherwise Chrome on Android takes a drag over the game for a page scroll and sends
+    // pointercancel), and `manipulation` stops dblclick on iOS.
     const style = document.createElement('style')
     style.id = BROWSER_DEFAULTS_PROTECTION_ID
     style.textContent = `
@@ -43,7 +45,7 @@ export function applyBrowserDefaultsProtection(): void {
             -webkit-touch-callout: default;
         }
     `
-    document.head.appendChild(style)
+    document.head.prepend(style)
     document.addEventListener('contextmenu', (e) => e.preventDefault())
     document.addEventListener('selectstart', (e) => e.preventDefault())
     // iOS Safari only: pinch zoom of the page
