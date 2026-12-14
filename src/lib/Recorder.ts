@@ -88,7 +88,7 @@ class Recorder {
         if (!this.#isCaptureStreamSupported()) {
             return { available: false, reason: 'captureStream is not supported' }
         }
-        if (!this.#getCanvas()) {
+        if (!document.querySelector('canvas')) {
             return { available: false, reason: 'Canvas not found' }
         }
         return { available: true, reason: null }
@@ -388,7 +388,37 @@ class Recorder {
     }
 
     #getCanvas(): HTMLCanvasElement | null {
-        return document.querySelector('canvas')
+        const canvases = document.querySelectorAll('canvas')
+        if (canvases.length < 2) return canvases[0] ?? null
+
+        // Keep the original fallback for games that render offscreen or have no layout yet.
+        let best = canvases[0]
+        let bestArea = 0
+        let bestDecorative = true
+        canvases.forEach((canvas) => {
+            const rect = canvas.getBoundingClientRect()
+            const width = Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0)
+            const height = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0)
+            if (width <= 0 || height <= 0 || !canvas.width || !canvas.height) return
+
+            if (canvas.checkVisibility) {
+                if (!canvas.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return
+            } else {
+                const style = window.getComputedStyle(canvas)
+                if (style.visibility === 'hidden' || style.opacity === '0') return
+            }
+
+            // A stretched low-resolution backdrop or a high-resolution thumbnail can
+            // each be larger than the game in one of the two coordinate systems.
+            const area = Math.min(canvas.width, width) * Math.min(canvas.height, height)
+            const decorative = !!canvas.closest('[aria-hidden="true"]')
+            if (decorative && !bestDecorative) return
+            if (decorative === bestDecorative && area <= bestArea) return
+            best = canvas
+            bestArea = area
+            bestDecorative = decorative
+        })
+        return best
     }
 
     #isWebRTCSupported(): boolean {

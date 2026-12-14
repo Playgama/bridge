@@ -165,6 +165,76 @@ describe('Recorder', () => {
         })
     })
 
+    describe('canvas selection', () => {
+        function addCanvas(width: number, height: number, cssWidth = width, cssHeight = height) {
+            const element = createMockCanvas({ width, height })
+            vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, cssWidth, cssHeight))
+            return element
+        }
+
+        afterEach(() => {
+            document.querySelectorAll('canvas').forEach((element) => element.remove())
+        })
+
+        test('records the game instead of a stretched background or a hidden menu canvas', async () => {
+            const background = addCanvas(60, 34, 1440, 800)
+            background.setAttribute('aria-hidden', 'true')
+            const game = addCanvas(413, 784)
+            const menu = addCanvas(720, 300, 0, 0)
+            createMockRTCPeerConnection()
+
+            const recorder = createRecorder()
+            await recorder.startCapture()
+
+            expect(game.captureStream).toHaveBeenCalledWith(30)
+            expect(background.captureStream).not.toHaveBeenCalled()
+            expect(menu.captureStream).not.toHaveBeenCalled()
+        })
+
+        test('considers both drawable and displayed dimensions for screenshots', () => {
+            addCanvas(60, 34, 1440, 800)
+            addCanvas(2048, 2048, 32, 32)
+            const game = addCanvas(400, 760)
+
+            createRecorder().takeScreenshot()
+
+            expect(game.toDataURL).toHaveBeenCalledOnce()
+        })
+
+        test('ignores hidden and decorative overlays for surface captures', async () => {
+            addCanvas(900, 600).style.visibility = 'hidden'
+            addCanvas(900, 600).style.opacity = '0'
+            addCanvas(900, 600).setAttribute('aria-hidden', 'true')
+            const game = addCanvas(400, 760)
+            mockCapturedScreenshotFrame(game)
+
+            await createRecorder().takeScreenshotFromSurface()
+
+            expect(game.captureStream).toHaveBeenCalledOnce()
+        })
+
+        test('keeps the first among equally suitable canvases and rechecks on each capture', () => {
+            const first = addCanvas(640, 480)
+            const second = addCanvas(640, 480)
+            const recorder = createRecorder()
+
+            recorder.takeScreenshot()
+            expect(first.toDataURL).toHaveBeenCalledOnce()
+            first.style.visibility = 'hidden'
+            recorder.takeScreenshot()
+            expect(second.toDataURL).toHaveBeenCalledOnce()
+        })
+
+        test('still captures a single canvas without a visible layout box', () => {
+            const only = addCanvas(640, 480, 0, 0)
+            only.setAttribute('aria-hidden', 'true')
+
+            createRecorder().takeScreenshot()
+
+            expect(only.toDataURL).toHaveBeenCalledOnce()
+        })
+    })
+
     describe('startCapture', () => {
         test('should call onError when not available', async () => {
             createMockRTCPeerConnection()
