@@ -18,10 +18,19 @@
 import ModuleBase, { type PlatformBridgeLike } from '../ModuleBase'
 import type { PlatformId } from '../platform/constants'
 import { MODULE_NAME } from '../../constants'
-import { LEADERBOARD_TYPE, LEADERBOARD_PERIOD, type LeaderboardType } from './constants'
+import {
+    LEADERBOARD_TYPE,
+    LEADERBOARD_PERIOD,
+    LEADERBOARD_SAAS_NOT_FOUND_MESSAGE,
+    LEADERBOARD_SAAS_FAILED_MESSAGE,
+    type LeaderboardType,
+} from './constants'
 import type { LeaderboardEntriesOptions, LeaderboardEntry } from './types'
 import bridgeConfig from '../../lib/bridge-config'
 import SaasRequest, { type SaasBridgeLike } from '../../lib/SaasRequest'
+import SaasRequestError from '../../lib/SaasRequestError'
+import logger from '../../lib/logger'
+import errorTracker from '../analytics/ErrorTracker'
 
 export interface LeaderboardMapping {
     id: string
@@ -75,6 +84,7 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
             }
 
             return this.#saas.post(`leaderboards/${id}`, { score })
+                .catch((error: unknown) => this.#handleSaasError(id, error))
         }
 
         const modifiedId = this._getPlatformLeaderboardId(id)
@@ -100,6 +110,7 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         if (this.#saas) {
             const query = period === LEADERBOARD_PERIOD.PERMANENT ? '' : `?period=${period}`
             return this.#saas.get<LeaderboardEntry[]>(`leaderboards/${id}${query}`)
+                .catch((error: unknown) => this.#handleSaasError(id, error))
         }
 
         if (period !== LEADERBOARD_PERIOD.PERMANENT) {
@@ -143,6 +154,18 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         }
 
         return id
+    }
+
+    // Logs the failure and reports it to the game error tracker, then keeps the promise rejected
+    #handleSaasError(id: string, error: unknown): never {
+        if (error instanceof SaasRequestError) {
+            const template = error.status === 404 ? LEADERBOARD_SAAS_NOT_FOUND_MESSAGE : LEADERBOARD_SAAS_FAILED_MESSAGE
+            const message = template.replace('{id}', id).replace('{status}', String(error.status))
+            logger.error(message)
+            errorTracker.report(message, error)
+        }
+
+        throw error
     }
 
     // Games often pass ids with stray spaces (copied from configs or typed in engine editors).

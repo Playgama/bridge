@@ -33,3 +33,7 @@ export const LEADERBOARD_PERIOD = {
     MONTHLY: 'monthly',
 } as const
 export type LeaderboardPeriod = typeof LEADERBOARD_PERIOD[keyof typeof LEADERBOARD_PERIOD]
+
+// Logged when a SaaS leaderboard request fails; {id} is the leaderboard id, {status} the HTTP status.
+export const LEADERBOARD_SAAS_NOT_FOUND_MESSAGE = 'Leaderboard "{id}" is not found. Create it in the Playgama developer console'
+export const LEADERBOARD_SAAS_FAILED_MESSAGE = 'Leaderboard "{id}" request failed with status {status}'

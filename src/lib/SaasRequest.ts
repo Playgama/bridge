@@ -18,6 +18,7 @@
 import type { JsonValue } from '../utils'
 import bridgeConfig from './bridge-config'
 import { getApiOrigin } from './apiOrigin'
+import SaasRequestError from './SaasRequestError'
 
 const SAAS_PATH = '/api/bridge/v1'
 
@@ -67,7 +68,7 @@ export default class SaasRequest {
         })
 
         if (!response.ok) {
-            throw new Error(`SaaS request failed with status ${response.status}`)
+            throw new SaasRequestError(response.status)
         }
 
         return response.json() as Promise<T>
