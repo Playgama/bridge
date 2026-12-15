@@ -51,19 +51,25 @@ export default class SaasRequest {
     }
 
     get<T = unknown>(url: string): Promise<T> {
-        return fetch(`${this.baseUrl}/${url}`, {
-            method: 'GET',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json', ...this.xHeaders },
-        }).then((response) => response.json() as Promise<T>)
+        return this.#request<T>(url, { method: 'GET' })
     }
 
     post<T = unknown>(url: string, data: JsonValue): Promise<T> {
-        return fetch(`${this.baseUrl}/${url}`, {
-            method: 'POST',
-            body: JSON.stringify(data),
+        return this.#request<T>(url, { method: 'POST', body: JSON.stringify(data) })
+    }
+
+    // Non-2xx responses reject, so callers never receive an error body as a result.
+    async #request<T>(url: string, init: RequestInit): Promise<T> {
+        const response = await fetch(`${this.baseUrl}/${url}`, {
+            ...init,
             credentials: 'include',
             headers: { 'Content-Type': 'application/json', ...this.xHeaders },
-        }).then((response) => response.json() as Promise<T>)
+        })
+
+        if (!response.ok) {
+            throw new Error(`SaaS request failed with status ${response.status}`)
+        }
+
+        return response.json() as Promise<T>
     }
 }

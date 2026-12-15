@@ -61,7 +61,9 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         return this
     }
 
-    setScore(id: string, score: number): Promise<unknown> {
+    setScore(rawId: string, score: number): Promise<unknown> {
+        const id = this.#normalizeId(rawId)
+
         if (this.type === LEADERBOARD_TYPE.NOT_AVAILABLE) {
             return Promise.reject()
         }
@@ -83,7 +85,9 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
 
     // `options.period` picks the standing to read; only SaaS leaderboards have
     // periods other than permanent.
-    getEntries(id: string, options?: LeaderboardEntriesOptions): Promise<LeaderboardEntry[]> {
+    getEntries(rawId: string, options?: LeaderboardEntriesOptions): Promise<LeaderboardEntry[]> {
+        const id = this.#normalizeId(rawId)
+
         if (this.type !== LEADERBOARD_TYPE.IN_GAME) {
             return Promise.reject()
         }
@@ -107,7 +111,9 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         return this._platformBridge.leaderboardsGetEntries(modifiedId) as Promise<LeaderboardEntry[]>
     }
 
-    showNativePopup(id: string): Promise<unknown> {
+    showNativePopup(rawId: string): Promise<unknown> {
+        const id = this.#normalizeId(rawId)
+
         if (this._platformBridge.leaderboardsType !== LEADERBOARD_TYPE.NATIVE_POPUP) {
             return Promise.reject()
         }
@@ -137,6 +143,11 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         }
 
         return id
+    }
+
+    // Games often pass ids with stray spaces (copied from configs or typed in engine editors).
+    #normalizeId(id: string): string {
+        return typeof id === 'string' ? id.trim() : id
     }
 
     #getIsMain(id: string): boolean {
