@@ -50,6 +50,12 @@ interface PlaygamaPlayer {
     [key: string]: unknown
 }
 
+// Name and avatar the player saved in the portal profile popup.
+interface PlaygamaChangedProfile {
+    name: string
+    avatarUrl: string
+}
+
 interface PlaygamaPurchase {
     status: string
     orderId?: string
@@ -124,8 +130,8 @@ interface PlaygamaSdk {
         getUser(): Promise<PlaygamaPlayer>
         authorizeUser(): Promise<unknown>
         // Opens the portal popup where the player edits their name and avatar.
-        changeName?: () => Promise<Partial<PlaygamaPlayer>>
-        getIsChangeNameSupported?: () => boolean
+        changeUserProfile?: () => Promise<PlaygamaChangedProfile>
+        isChangeUserProfileSupported?: () => boolean
     }
     cloudSaveApi: {
         getState(): Promise<AnyRecord>
@@ -287,7 +293,7 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
     }
 
     get isPlayerEditProfileSupported(): boolean {
-        return this.#isSupported(this.#userService, 'changeName', 'getIsChangeNameSupported')
+        return this.#isSupported(this.#userService, 'changeUserProfile', 'isChangeUserProfileSupported')
     }
 
     // payments
@@ -559,9 +565,9 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
     }
 
     editPlayerProfile(): Promise<unknown> {
-        return this.#call(this.#userService, 'changeName', ACTION_NAME.EDIT_PLAYER_PROFILE)
-            .then((player) => {
-                this.#applyPlayerProfile(player as Partial<PlaygamaPlayer> | null)
+        return this.#call(this.#userService, 'changeUserProfile', ACTION_NAME.EDIT_PLAYER_PROFILE)
+            .then((profile) => {
+                this.#applyPlayerProfile(profile as Partial<PlaygamaChangedProfile> | null)
             })
     }
 
@@ -833,20 +839,24 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
     }
 
     // Takes the name and avatar the player saved in the portal profile popup.
-    #applyPlayerProfile(player: Partial<PlaygamaPlayer> | null): void {
-        if (!player || typeof player !== 'object') {
+    #applyPlayerProfile(profile: Partial<PlaygamaChangedProfile> | null): void {
+        if (!profile || typeof profile !== 'object') {
             return
         }
 
-        if (typeof player.name === 'string') {
-            this._playerName = player.name
+        const changes: Partial<PlaygamaPlayer> = {}
+
+        if (typeof profile.name === 'string') {
+            this._playerName = profile.name
+            changes.name = profile.name
         }
 
-        if (Array.isArray(player.photos)) {
-            this._playerPhotos = player.photos
+        if (typeof profile.avatarUrl === 'string' && profile.avatarUrl) {
+            this._playerPhotos = [profile.avatarUrl]
+            changes.photos = this._playerPhotos
         }
 
-        this._playerExtra = { ...this._playerExtra, ...player }
+        this._playerExtra = { ...this._playerExtra, ...changes }
     }
 
     #resolveSupportedFeatures(): void {
