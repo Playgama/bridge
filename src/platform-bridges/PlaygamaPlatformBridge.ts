@@ -44,8 +44,8 @@ type AdResponseDetails = {
 
 interface PlaygamaPlayer {
     isAuthorized: boolean
-    id: string
-    name: string
+    id: string | null
+    name: string | null
     photos: string[]
     [key: string]: unknown
 }
@@ -127,7 +127,7 @@ interface PlaygamaSdk {
         checkAdBlock(): Promise<boolean>
     }
     userService: {
-        getUser(): Promise<PlaygamaPlayer>
+        getUser(): Promise<PlaygamaPlayer | null>
         authorizeUser(): Promise<unknown>
         // Opens the portal popup where the player edits their name and avatar.
         changeUserProfile?: () => Promise<PlaygamaChangedProfile>
@@ -818,16 +818,24 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
         return new Promise<void>((resolve) => {
             sdk.userService.getUser()
                 .then((player) => {
-                    // The SDK id is used even for unauthorized players;
-                    // without it the locally generated guest id stays in place.
-                    if (player.id) {
-                        this._playerId = player.id
+                    // The platform profile is used even for unauthorized players;
+                    // a profile without an id keeps the bridge's default guest.
+                    if (!player?.id) {
+                        return
+                    }
+
+                    this._playerId = player.id
+
+                    if (player.name) {
+                        this._playerName = player.name
+                    }
+
+                    if (Array.isArray(player.photos)) {
+                        this._playerPhotos = player.photos
                     }
 
                     if (player.isAuthorized) {
                         this._isPlayerAuthorized = true
-                        this._playerName = player.name
-                        this._playerPhotos = player.photos
                         this._playerExtra = player as unknown as Record<string, unknown>
                         if (this.#isCloudSaveSupported) {
                             this._setPlatformStorageAvailable(true)
