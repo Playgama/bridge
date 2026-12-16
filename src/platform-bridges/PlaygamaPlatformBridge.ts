@@ -549,11 +549,14 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
                     })
             } else {
                 (this._platformSdk as PlaygamaSdk).userService.authorizeUser()
+                    .then(() => this.#getPlayer(options))
                     .then(() => {
-                        this.#getPlayer(options)
-                            .then(() => {
-                                this._resolvePromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
-                            })
+                        // The SDK resolves even when the player closes the login popup
+                        if (this._isPlayerAuthorized) {
+                            this._resolvePromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
+                        } else {
+                            this._rejectPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
+                        }
                     })
                     .catch((error) => {
                         this._rejectPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER, error)
