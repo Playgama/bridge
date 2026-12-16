@@ -28,6 +28,7 @@ import {
     INTERSTITIAL_STATE,
     REWARDED_STATE,
 } from '../modules/advertisement/constants'
+import { getGuestUser } from '../modules/player'
 import type { WriteBatch } from '../modules/storage/types'
 import type { PostLaunchOptions } from '../modules/social/types'
 import type { SafeAreaInsets } from '../lib/safe-area'
@@ -45,6 +46,7 @@ type AdResponseDetails = {
 interface PlaygamaPlayer {
     isAuthorized: boolean
     id: string | null
+    publisherPlayerId?: string | null
     name: string | null
     photos: string[]
     [key: string]: unknown
@@ -542,26 +544,24 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
         if (!promiseDecorator) {
             promiseDecorator = this._createPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
 
-            if (this._isPlayerAuthorized) {
-                this.#getPlayer(options)
-                    .then(() => {
+            const authorization = this._isPlayerAuthorized
+                ? Promise.resolve()
+                : (this._platformSdk as PlaygamaSdk).userService.authorizeUser()
+
+            authorization
+                .then(() => this.#getPlayer(options))
+                .then(() => {
+                    // The SDK resolves even when the player closes the login popup,
+                    // and a re-read returns a guest when the account profile fails to load
+                    if (this._isPlayerAuthorized) {
                         this._resolvePromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
-                    })
-            } else {
-                (this._platformSdk as PlaygamaSdk).userService.authorizeUser()
-                    .then(() => this.#getPlayer(options))
-                    .then(() => {
-                        // The SDK resolves even when the player closes the login popup
-                        if (this._isPlayerAuthorized) {
-                            this._resolvePromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
-                        } else {
-                            this._rejectPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
-                        }
-                    })
-                    .catch((error) => {
-                        this._rejectPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER, error)
-                    })
-            }
+                    } else {
+                        this._rejectPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
+                    }
+                })
+                .catch((error) => {
+                    this._rejectPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER, error)
+                })
         }
 
         return promiseDecorator.promise
@@ -818,28 +818,22 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
         return new Promise<void>((resolve) => {
             sdk.userService.getUser()
                 .then((player) => {
-                    // The platform profile is used even for unauthorized players;
-                    // a profile without an id keeps the bridge's default guest.
-                    if (!player?.id) {
+                    // The platform profile is used even for unauthorized players and replaces
+                    // the current one as a whole; a profile without an id keeps the current player.
+                    // The publisher-scoped id is preferred; guests only have the portal id.
+                    const playerId = player?.publisherPlayerId || player?.id
+                    if (!playerId) {
                         return
                     }
 
-                    this._playerId = player.id
+                    this._playerId = playerId
+                    this._playerName = player.name || getGuestUser().name
+                    this._playerPhotos = Array.isArray(player.photos) ? player.photos : []
+                    this._isPlayerAuthorized = Boolean(player.isAuthorized)
+                    this._playerExtra = player.isAuthorized ? player as unknown as Record<string, unknown> : {}
 
-                    if (player.name) {
-                        this._playerName = player.name
-                    }
-
-                    if (Array.isArray(player.photos)) {
-                        this._playerPhotos = player.photos
-                    }
-
-                    if (player.isAuthorized) {
-                        this._isPlayerAuthorized = true
-                        this._playerExtra = player as unknown as Record<string, unknown>
-                        if (this.#isCloudSaveSupported) {
-                            this._setPlatformStorageAvailable(true)
-                        }
+                    if (player.isAuthorized && this.#isCloudSaveSupported) {
+                        this._setPlatformStorageAvailable(true)
                     }
                 })
                 .catch(() => {})
