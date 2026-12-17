@@ -29,6 +29,7 @@ import {
     REWARDED_STATE,
 } from '../modules/advertisement/constants'
 import { getGuestUser } from '../modules/player'
+import { PLAYER_TOKEN_REFRESH_MARGIN_MS, PLAYER_TOKEN_REFRESH_RETRY_MS } from '../modules/player/constants'
 import type { WriteBatch } from '../modules/storage/types'
 import type { PostLaunchOptions } from '../modules/social/types'
 import type { SafeAreaInsets } from '../lib/safe-area'
@@ -358,6 +359,8 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
     #isCloudSaveSupported = true
 
     #isPlayerAuthorizationSupported = true
+
+    #playerRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
     // Catalog entries accepted from the platform supply the displayed purchase terms.
     #paymentsPlatformCatalog = new Map<string, PlaygamaCatalogProduct>()
@@ -843,9 +846,34 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
                 })
                 .catch(() => {})
                 .finally(() => {
+                    this.#schedulePlayerRefresh()
                     resolve()
                 })
         })
+    }
+
+    // The authorized profile carries a signed token (player.extra.jwt) that lives about an hour;
+    // re-read the profile before it expires so the token stays valid for the whole session.
+    #schedulePlayerRefresh(): void {
+        if (this.#playerRefreshTimer) {
+            clearTimeout(this.#playerRefreshTimer)
+            this.#playerRefreshTimer = null
+        }
+
+        const expiresAt = this._playerExtra.exp
+        if (!this._isPlayerAuthorized || typeof expiresAt !== 'number') {
+            return
+        }
+
+        const delay = Math.max(
+            expiresAt * 1000 - Date.now() - PLAYER_TOKEN_REFRESH_MARGIN_MS,
+            PLAYER_TOKEN_REFRESH_RETRY_MS,
+        )
+
+        this.#playerRefreshTimer = setTimeout(() => {
+            this.#playerRefreshTimer = null
+            this.#getPlayer()
+        }, delay)
     }
 
     // Takes the name and avatar the player saved in the portal profile popup.
