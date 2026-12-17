@@ -295,6 +295,11 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
     }
 
     get isPlayerEditProfileSupported(): boolean {
+        // Unlike other features, a missing support flag means the host does not support the editor
+        if (typeof this.#userService?.isChangeUserProfileSupported !== 'function') {
+            return false
+        }
+
         return this.#isSupported(this.#userService, 'changeUserProfile', 'isChangeUserProfileSupported')
     }
 
