@@ -295,6 +295,11 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
         return this.#isPlayerAuthorizationSupported
     }
 
+    get playerToken(): string | null {
+        const { jwt } = this._playerExtra
+        return this._isPlayerAuthorized && typeof jwt === 'string' && jwt ? jwt : null
+    }
+
     get isPlayerEditProfileSupported(): boolean {
         // Unlike other features, a missing support flag means the host does not support the editor
         if (typeof this.#userService?.isChangeUserProfileSupported !== 'function') {

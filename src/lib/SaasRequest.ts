@@ -24,6 +24,7 @@ const SAAS_PATH = '/api/bridge/v1'
 
 export interface SaasBridgeLike {
     playerId?: string | null
+    playerToken?: string | null
     platformId: string
 }
 
@@ -38,11 +39,19 @@ export default class SaasRequest {
     }
 
     get xHeaders(): Record<string, string> {
-        return {
+        const headers: Record<string, string> = {
             'x-player-id': this.#bridge.playerId || '',
             'x-platform-id': this.#bridge.platformId,
             'x-public-token': bridgeConfig.getValues().saas?.publicToken || '',
         }
+
+        // Sent only when present: the SaaS treats an empty token as a failed proof
+        const { playerToken } = this.#bridge
+        if (playerToken) {
+            headers['x-player-token'] = playerToken
+        }
+
+        return headers
     }
 
     #bridge: SaasBridgeLike
