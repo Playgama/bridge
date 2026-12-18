@@ -26,7 +26,7 @@ import type { SocialConfig } from '../../modules/social/types'
 import type { NotificationMapping } from '../../modules/notifications/types'
 import type { DeviceConfig } from '../../modules/device'
 import type { MultiplayerConfig } from '../../modules/multiplayer/types'
-import type { LoadingScreenType, LoadingLogoType } from '../loading-screen'
+import type { LoadingScreenType, LoadingLogoType, LoadingScreenOptions } from '../loading-screen'
 import type { YoutubeSubscribeButtonType } from '../../platform-bridges/YoutubePlatformBridge'
 import type { FacebookAutoPromptsConfig } from '../../platform-bridges/FacebookPlatformBridge'
 
@@ -73,6 +73,7 @@ export interface ConfigFileOptions extends AnyRecord {
     remoteConfigTtl?: number
     sendAnalyticsEvents?: boolean
     loadingScreenType?: LoadingScreenType
+    loadingScreenRingColors?: LoadingScreenOptions['ringColors']
     loadingLogoType?: LoadingLogoType
     showLoadingText?: boolean
     // Legacy, used only when loadingScreenType is not set: true = 'none'.
@@ -97,6 +98,7 @@ export interface ConfigFileOptions extends AnyRecord {
     // YouTube only: the animated hint pointing at the channel subscribe button.
     // Colors are any CSS colors; each type has its own defaults.
     youtubeSubscribeButtonType?: YoutubeSubscribeButtonType
+    youtubeSubscribeButtonImage?: string
     youtubeSubscribeButtonColor?: string
     youtubeSubscribeButtonTextColor?: string
     multiplayer?: MultiplayerConfig
