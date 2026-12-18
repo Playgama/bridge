@@ -375,7 +375,9 @@ class PlaygamaBridge {
                 : configLogo
             const showLoadingText = bridge.platformId === PLATFORM_ID.XIAOMI
                 || options.showLoadingText === true
-            loadingScreen.show({ type, logo, showLoadingText })
+            loadingScreen.show({
+                type, logo, showLoadingText, ringColors: options.loadingScreenRingColors,
+            })
 
             if (options.loadingSound?.url) {
                 this.#loadingSound = new LoadingSound(options.loadingSound)
