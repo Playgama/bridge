@@ -816,17 +816,20 @@ class MultiplayerModule extends ModuleBase<MultiplayerBridgeContract> {
         return { ...options.properties, ...options.filter } as JsonObject
     }
 
+    // The name always comes from the player module, games cannot set their own.
     #getPlayer(options: PlayerOptions): { name: string, properties: JsonObject } {
         return {
-            name: (options.playerName || this._platformBridge.playerName || '').slice(0, MAX_PLAYER_NAME_LENGTH),
+            name: (this._platformBridge.playerName || '').slice(0, MAX_PLAYER_NAME_LENGTH),
             properties: (options.playerProperties ?? {}) as JsonObject,
         }
     }
 
+    // The local player shows the current player module name, not the one sent on entering.
     #toPlayer(player: RoomMember): MultiplayerPlayer {
+        const isLocal = player.id === this.playerId
         return {
             id: player.id,
-            name: player.name,
+            name: (isLocal && this._platformBridge.playerName) || player.name,
             isHost: player.id === this.#hostId,
             isConnected: true,
             properties: { ...player.properties },

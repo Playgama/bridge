@@ -46,6 +46,8 @@ export interface LeaderboardsBridgeOptions {
 export interface LeaderboardsBridgeContract extends PlatformBridgeLike {
     platformId: PlatformId
     playerId: string | null
+    playerName: string | null
+    playerPhotos: string[]
     leaderboardsType: LeaderboardType
     options: LeaderboardsBridgeOptions
     leaderboardsSetScore(id: string | null | undefined, score: number, isMain: boolean): Promise<unknown>
@@ -110,6 +112,7 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         if (this.#saas) {
             const query = period === LEADERBOARD_PERIOD.PERMANENT ? '' : `?period=${period}`
             return this.#saas.get<LeaderboardEntry[]>(`leaderboards/${id}${query}`)
+                .then((entries) => this.#applyLocalPlayer(entries))
                 .catch((error: unknown) => this.#handleSaasError(id, error))
         }
 
@@ -119,7 +122,8 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
 
         const modifiedId = this._getPlatformLeaderboardId(id)
 
-        return this._platformBridge.leaderboardsGetEntries(modifiedId) as Promise<LeaderboardEntry[]>
+        return this._platformBridge.leaderboardsGetEntries(modifiedId)
+            .then((entries) => this.#applyLocalPlayer(entries as LeaderboardEntry[]))
     }
 
     showNativePopup(rawId: string): Promise<unknown> {
@@ -154,6 +158,19 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         }
 
         return id
+    }
+
+    // The local player's entry shows the current player module name and avatar, so the
+    // leaderboard never disagrees with the rest of the game.
+    #applyLocalPlayer(entries: LeaderboardEntry[]): LeaderboardEntry[] {
+        const { playerId, playerName, playerPhotos } = this._platformBridge
+        if (!playerId || !Array.isArray(entries)) {
+            return entries
+        }
+
+        return entries.map((entry) => (entry && String(entry.id) === playerId
+            ? { ...entry, name: playerName || entry.name, photo: playerPhotos[0] ?? null }
+            : entry))
     }
 
     // Logs the failure and reports it to the game error tracker, then keeps the promise rejected

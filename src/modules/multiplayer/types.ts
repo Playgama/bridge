@@ -87,7 +87,6 @@ export interface MultiplayerSendOptions {
 }
 
 export interface PlayerOptions {
-    playerName?: string
     playerProperties?: MultiplayerProperties
 }
 
