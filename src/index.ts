@@ -18,8 +18,20 @@
 import PlaygamaBridge from './PlaygamaBridge'
 import { errorTracker } from './modules/analytics'
 
+/* eslint-disable camelcase -- Webpack runtime global for the current bundle. */
+declare let __webpack_public_path__: string
+
+// A Runner page must resolve lazy chunks beside its own verified SDK, even
+// when a distribution build configured an absolute public path for players.
+if (window.playgamaLaunch && typeof __webpack_public_path__ !== 'undefined') {
+    const script = document.currentScript as HTMLScriptElement | null
+    if (!script?.src || new URL(script.src).origin !== window.location.origin) throw new Error('Local SDK required')
+    __webpack_public_path__ = new URL('.', script.src).href
+}
+
+/* eslint-enable camelcase */
 if (!window.bridge && !window.playgamaBridge) {
-    errorTracker.install()
+    if (!window.playgamaLaunch) errorTracker.install()
     window.bridge = new PlaygamaBridge()
     window.playgamaBridge = window.bridge
 }

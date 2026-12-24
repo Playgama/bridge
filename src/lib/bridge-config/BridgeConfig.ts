@@ -135,6 +135,9 @@ class BridgeConfig {
         this.#values = platformOverrides
             ? BridgeConfig.#applyPublicTokenOverride(deepMerge(this.#rawValues, platformOverrides) as ConfigFileOptions)
             : this.#rawValues
+        if (this.#rawValues.multiplayer?.type === 'dedicated' || this.#values.multiplayer?.type === 'dedicated') {
+            this.#values = { ...this.#values, multiplayer: this.#rawValues.multiplayer }
+        }
     }
 
     // Config resolved for the active platform. Mirrors the raw values until initialize() runs.
@@ -210,6 +213,10 @@ class BridgeConfig {
             }
         })
 
+        const remote = result.options as ConfigFileOptions
+        if (this.#rawValues.multiplayer?.type === 'dedicated' || remote.multiplayer?.type === 'dedicated') {
+            localOnly.multiplayer = this.#rawValues.multiplayer
+        }
         this.#setValues({ ...result.options, ...localOnly } as ConfigFileOptions)
     }
 }
