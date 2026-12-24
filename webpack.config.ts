@@ -119,6 +119,8 @@ const createConfig = (targetPlatforms: string[] = [], { noLint = false }: Create
         new CleanChunksPlugin(),
         ...noLint ? [] : [new ESLintPlugin({ extensions: ['js', 'ts', 'tsx'] })],
         new webpack.DefinePlugin({
+            DEDICATED_QA_ORIGIN: JSON.stringify(process.env.DEDICATED_QA_ORIGIN || ''),
+            DEDICATED_API_BASE: JSON.stringify(process.env.DEDICATED_API_BASE || ''),
             PLUGIN_VERSION: JSON.stringify(packageJson.version),
             // Kept as the historical, unscoped plugin name so it stays stable
             // regardless of the npm package name (which is scoped: @playgama/bridge).

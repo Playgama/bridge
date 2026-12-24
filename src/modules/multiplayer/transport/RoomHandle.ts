@@ -1,7 +1,11 @@
 /* eslint-disable no-await-in-loop -- Each handle has one cancellable recovery sequence. */
 /* eslint-disable max-classes-per-file -- Subscribers is private to the room handle. */
 import HttpClient, { delay, remaining } from './HttpClient'
-import NativeConnection, { needsRejoin, terminalClose } from './NativeConnection'
+import type NativeConnection from './NativeConnection'
+import type { NativeEvents } from './NativeConnection'
+import HostConnection, { validId, type Assignment } from './HostConnection'
+import { MULTIPLAYER_DEFAULTS } from '../constants'
+import { positive, profile, type Profile } from './profile'
 import StateSync from './StateSync'
 import { MultiplayerError } from './types'
 import { admit, terminalAdmissionError } from './admission'
@@ -47,13 +51,15 @@ interface PendingCommand {
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 export default class RoomHandle implements MultiplayerRoom {
-    private http: HttpClient
+    private http?: HttpClient
 
-    private session: Session
+    private session?: Session
+
+    private assignment?: Assignment
 
     private removed: () => void
 
-    private native?: NativeConnection
+    private native?: NativeConnection | HostConnection
 
     private reservation!: Reservation
 
@@ -85,7 +91,15 @@ export default class RoomHandle implements MultiplayerRoom {
 
     private welcome?: { resolve(): void; reject(error: MultiplayerError): void }
 
+    private profile?: Profile
+
     private budget = new SendBudget()
+
+    private queue: Array<{ packet: Uint8Array; expires: number; revision?: string }> = []
+
+    private queuedBytes = 0
+
+    private retry?: ReturnType<typeof setTimeout>
 
     private controls = new Map<string, PendingCommand>()
 
@@ -111,17 +125,21 @@ export default class RoomHandle implements MultiplayerRoom {
 
     private pings = new Subscribers<number>()
 
-    get id(): string { return this.reservation.roomId }
+    private get headerLimit(): number { return this.profile?.hosting === 'dedicated' ? 8192 : 2048 }
 
-    get playerId(): string { return this.reservation.playerId }
+    get id(): string { return this.assignment?.roomId ?? this.reservation.roomId }
+
+    get playerId(): string { return this.assignment?.hostId ?? this.reservation.playerId }
 
     get inviteCode(): string { return this.code }
 
     get players(): MultiplayerPlayer[] { return copy(this.members) }
 
+    get syncMode(): Profile['syncMode'] { return this.profile?.syncMode }
+
     get properties(): MultiplayerProperties { return copy(this.metadata.properties) }
 
-    constructor(http: HttpClient, session: Session, removed: () => void) {
+    constructor(http: HttpClient | undefined, session: Session | undefined, removed: () => void) {
         this.http = http
         this.session = session
         this.removed = removed
@@ -133,14 +151,22 @@ export default class RoomHandle implements MultiplayerRoom {
 
     get connectionState(): MultiplayerConnectionState { return this.state }
 
-    get isReady(): boolean { return this.sync ? this.sync.isReady : this.state === 'connected' }
+    get isReady(): boolean {
+        if (this.sync) return this.sync.isReady
+        if (this.state !== 'connected' || this.syncMode === 'sync') return false
+        return this.syncMode !== 'raw' || this.metadata.hostStatus === 'active'
+    }
 
-    get isHost(): boolean { return this.sync?.isHost || false }
+    get isHost(): boolean {
+        return this.syncMode === 'raw' ? !!this.assignment && this.isReady : !!this.sync?.isHost
+    }
 
-    async connect(reservation: Reservation, token?: string, timeoutMs = 10000): Promise<void> {
+    async connect(reservation?: Reservation, token?: string, timeoutMs = 10000): Promise<void> {
         if (this.closed) throw new MultiplayerError('CANCELLED')
+        if (!!reservation !== !!this.session) throw new MultiplayerError('FORBIDDEN')
+        this.clearQueue()
         this.native?.stop()
-        this.reservation = reservation
+        if (reservation) this.reservation = reservation
         this.state = 'reconnecting'
         this.generation += 1
         const { generation } = this
@@ -151,7 +177,9 @@ export default class RoomHandle implements MultiplayerRoom {
             if (sync) this.sync?.snapshot(bytes)
             else this.receiveBytes(bytes)
         }
-        const native = new NativeConnection({
+        const network = reservation ? await import(/* webpackChunkName: "multiplayer-native" */ './NativeConnection') : undefined
+        if (!valid()) throw new MultiplayerError('CANCELLED')
+        const events: NativeEvents = {
             control: (value) => { if (valid()) this.control(value) },
             syncControl: (value) => { if (valid()) this.sync?.control(value) },
             relay: (value) => onBytes(value),
@@ -159,12 +187,14 @@ export default class RoomHandle implements MultiplayerRoom {
             pong: (roundTripMs) => { if (valid()) this.pings.emit(roundTripMs) },
             closed: (code) => {
                 if (!valid()) return
-                const terminal = terminalClose(code)
+                const terminal = network ? network.terminalClose(code) : 'ROOM_ENDED'
                 if (this.welcome) this.welcome.reject(new MultiplayerError(terminal || 'CONNECTION_LOST'))
                 else if (terminal) this.finish(new MultiplayerError(terminal))
-                else this.recover(needsRejoin(code))
+                else this.recover(network!.needsRejoin(code))
             },
-        })
+        }
+        const PlayerConnection = network?.default
+        const native = PlayerConnection ? new PlayerConnection(events) : new HostConnection()
         this.native = native
         let timeout: ReturnType<typeof setTimeout> | undefined
         let abort = (): void => {}
@@ -175,17 +205,20 @@ export default class RoomHandle implements MultiplayerRoom {
             timeout = setTimeout(() => reject(new MultiplayerError('WELCOME_TIMEOUT')), timeoutMs)
         })
         // consumeSeatReservation may resolve on JOIN_ROOM before welcome, or fail independently.
-        native.connect(reservation, this.session.apiBase, this.controller.signal, token)
-            .catch((error) => {
-                if (valid()) {
-                    this.welcome?.reject(error instanceof MultiplayerError
-                        ? error : new MultiplayerError('CONNECTION_LOST'))
-                }
-            })
+        const connecting = native instanceof HostConnection
+            ? native.connect(events, (assignment) => { this.assignment = assignment })
+            : native.connect(reservation!, this.session!.apiBase, this.controller.signal, token)
+        connecting.catch((error) => {
+            if (valid()) {
+                this.welcome?.reject(error instanceof MultiplayerError
+                    ? error : new MultiplayerError('CONNECTION_LOST'))
+            }
+        })
         try {
             await welcomed
             if (this.closed || generation !== this.generation) throw new MultiplayerError('CANCELLED')
             this.everConnected = true
+            if (this.assignment) return
             if (!this.controlTimer) this.controlTimer = setInterval(() => this.flushControls(), 100)
             if (!this.pingTimer) this.pingTimer = setInterval(() => this.ping(), PING_INTERVAL_MS)
             this.ping()
@@ -212,6 +245,8 @@ export default class RoomHandle implements MultiplayerRoom {
                 playerId: this.playerId,
                 ownerEpoch: this.ownerEpoch,
                 generation: this.generation,
+                limits: this.budget.limits,
+                dedicated: this.profile?.hosting === 'dedicated',
                 connected: this.state === 'connected' && !this.closed,
             }),
             control: (message) => this.sendControl('sync_control', message),
@@ -224,24 +259,83 @@ export default class RoomHandle implements MultiplayerRoom {
         if (this.state === 'connected') this.sync.connected()
     }
 
-    send(type: string, data: MultiplayerJson, to: MultiplayerRecipient = 'others'): void {
-        this.sendBytes(type, encodeJson(data), to)
+    send(type: string, data: MultiplayerJson | Uint8Array, to: MultiplayerRecipient = 'others'): void {
+        try {
+            this.requireConnected()
+            const binary = data instanceof Uint8Array
+            if (binary && !this.profile?.bytes) throw new MultiplayerError('BINARY_UNAVAILABLE')
+            const payload = binary ? data : encodeJson(data)
+            if (typeof type !== 'string' || !type || new TextEncoder().encode(type).length > 64
+                || payload.length > this.budget.limits.maxPayload) throw new MultiplayerError('INVALID_REQUEST')
+
+            const target = to === 'host' ? this.hostPlayerId : to
+            if (!target) throw new MultiplayerError('INVALID_REQUEST')
+            const ids = Array.isArray(target) ? target : [target]
+            const limit = this.metadata.maxPlayers + (this.profile?.hosting === 'dedicated' ? 1 : 0)
+            if ((target !== 'others' && target !== 'all' && ids.some((id) => !validId(id)))
+                || ids.length > limit || new Set(ids).size !== ids.length) throw new MultiplayerError('INVALID_REQUEST')
+
+            const self = target === 'all' || ids.includes(this.playerId)
+            const others = target === 'all' ? 'others' : target
+            const remote = Array.isArray(target) ? ids.filter((id) => id !== this.playerId) : others
+            const revision = binary ? this.profile!.bytesRevision : undefined
+            if (remote !== this.playerId && remote.length) {
+                const header = {
+                    v: 1, type, to: remote, ...(binary ? { encoding: 'bytes', bytesRevision: revision } : {}),
+                }
+                this.enqueue(frame(header, payload, this.headerLimit), revision)
+            }
+            if (self) {
+                const local = binary ? new Uint8Array(data) : copy(data)
+                const { generation } = this
+                queueMicrotask(() => {
+                    if (generation === this.generation && this.state === 'connected') {
+                        this.messages.emit({ type, data: local, from: this.playerId })
+                    }
+                })
+            }
+        } catch (error) {
+            this.errors.emit(error instanceof MultiplayerError ? error : new MultiplayerError('INVALID_REQUEST'))
+        }
     }
 
-    sendBytes(type: string, data: Uint8Array, to: MultiplayerRecipient = 'others'): void {
-        this.requireConnected()
-        if (!type || new TextEncoder().encode(type).length > 64 || !(data instanceof Uint8Array)) {
-            throw new MultiplayerError('INVALID_REQUEST')
+    sendBytes(type: string, data: Uint8Array, to?: MultiplayerRecipient): void {
+        this.send(type, data, to)
+    }
+
+    private enqueue(packet: Uint8Array, revision?: string): void {
+        if (packet.length > this.budget.limits.byteBurst) throw new MultiplayerError('INVALID_REQUEST')
+        if (!this.queue.length && this.sendFrame('relay', packet)) return
+        if (this.queue.length >= MULTIPLAYER_DEFAULTS.MAX_QUEUED_MESSAGES
+            || this.queuedBytes + packet.length > 1048576) {
+            throw new MultiplayerError('RATE_LIMITED')
         }
-        const recipients = Array.isArray(to) ? to : [to]
-        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-        if ((to !== 'others' && recipients.some((recipient) => !uuidPattern.test(recipient)))
-            || recipients.length > this.metadata.maxPlayers || new Set(recipients).size !== recipients.length) {
-            throw new MultiplayerError('INVALID_REQUEST', 'Recipients must be player UUIDs or others')
+        this.queue.push({ packet, revision, expires: Date.now() + 5000 })
+        this.queuedBytes += packet.length
+        if (!this.retry) this.flush()
+    }
+
+    private flush(): void {
+        this.retry = undefined
+        while (this.queue.length) {
+            const { packet, revision, expires } = this.queue[0]
+            const invalid = revision && (!this.profile?.bytes || this.profile.bytesRevision !== revision)
+            const expired = Date.now() >= expires
+            if (!invalid && !expired && !this.sendFrame('relay', packet)) {
+                this.retry = setTimeout(() => this.flush(), MULTIPLAYER_DEFAULTS.SEND_RETRY_DELAY)
+                return
+            }
+            this.queue.shift()
+            this.queuedBytes -= packet.length
+            if (invalid || expired) this.errors.emit(new MultiplayerError(invalid ? 'BINARY_UNAVAILABLE' : 'RATE_LIMITED'))
         }
-        if (!this.sendFrame('relay', frame({ v: 1, type, to }, data))) {
-            throw new MultiplayerError('RATE_LIMITED', 'Outgoing budget is full; gameplay was not queued')
-        }
+    }
+
+    private clearQueue(): void {
+        clearTimeout(this.retry)
+        this.retry = undefined
+        this.queue = []
+        this.queuedBytes = 0
     }
 
     onMessage(callback: (message: MultiplayerMessage) => void): () => void { return this.messages.add(callback) }
@@ -288,6 +382,7 @@ export default class RoomHandle implements MultiplayerRoom {
         this.closed = true
         this.generation += 1
         this.state = 'disconnected'
+        this.clearQueue()
         this.controller.abort()
         this.sync?.dispose()
         clearInterval(this.controlTimer)
@@ -295,7 +390,8 @@ export default class RoomHandle implements MultiplayerRoom {
         this.native?.stop()
         this.rejectControls(new MultiplayerError('CANCELLED'))
         this.emitState()
-        this.http.request('/rooms/leave', { roomId: this.id }, this.session, uuid())
+        const leave = this.http?.request('/rooms/leave', { roomId: this.id }, this.session, uuid())
+        Promise.resolve(leave)
             .then(() => {})
             .finally(() => {
                 this.native?.stop()
@@ -340,7 +436,7 @@ export default class RoomHandle implements MultiplayerRoom {
     }
 
     private ping(): void {
-        if (!this.closed && this.state === 'connected') this.native?.ping()
+        if (!this.closed && this.state === 'connected' && this.native && 'ping' in this.native) this.native.ping()
     }
 
     private currentState(): MultiplayerState {
@@ -358,14 +454,23 @@ export default class RoomHandle implements MultiplayerRoom {
 
     private receiveBytes(bytes: Uint8Array): void {
         try {
-            const { header, payload } = unframe(bytes)
+            const { header, payload } = unframe(bytes, this.headerLimit)
             if (header.v !== 1 || header.ownerEpoch !== this.ownerEpoch
-                || typeof header.type !== 'string' || typeof header.from !== 'string') return
-            this.bytesMessages.emit({ type: header.type, from: header.from, data: payload.slice() })
-            try {
-                const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload)) as MultiplayerJson
-                this.messages.emit({ type: header.type, from: header.from, data })
-            } catch { /* Raw binary messages are exposed by onMessageBytes only. */ }
+                || typeof header.type !== 'string' || !header.type || new TextEncoder().encode(header.type).length > 64
+                || !validId(header.from)) return
+            const { type, from } = header
+            if ('encoding' in header || 'bytesRevision' in header) {
+                if (Object.keys(header).length !== 6 || header.encoding !== 'bytes'
+                    || !this.profile?.bytes || header.bytesRevision !== this.profile.bytesRevision) return
+                const data = new Uint8Array(payload)
+                this.bytesMessages.emit({ type, from, data: data.slice() })
+                this.messages.emit({ type, from, data })
+            } else if (Object.keys(header).length === 4) {
+                try {
+                    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload)) as MultiplayerJson
+                    this.messages.emit({ type, from, data })
+                } catch { /* An opaque legacy payload without a binary marker is not a JSON message. */ }
+            }
         } catch { this.finish(new MultiplayerError('PROTOCOL_VIOLATION')) }
     }
 
@@ -375,20 +480,41 @@ export default class RoomHandle implements MultiplayerRoom {
         const { payload, event } = envelope
         if (event === 'welcome') {
             if (!this.welcome) return
-            const valid = payload.roomId === this.id && payload.selfPlayerId === this.playerId
-                && payload.ownerEpoch === this.reservation.ownerEpoch
-                && payload.connectionGeneration === this.reservation.connectionGeneration
-                && payload.room?.id === this.id && payload.room?.region === this.session.region
-                && decimal(payload.revision) && decimal(payload.room?.hostEpoch)
-                && Array.isArray(payload.players) && payload.players.some((p: MultiplayerPlayer) => p.id === this.playerId)
-            if (!valid) {
-                this.welcome.reject(new MultiplayerError('PROTOCOL_VIOLATION', 'Welcome does not match admission'))
-                return
-            }
             try {
-                // A prefix of a region missing from the known list is not checked.
-                const region = this.http.knownRegionOf(invitation(payload.inviteCode))
-                if (region && region !== this.session.region) throw new MultiplayerError('PROTOCOL_VIOLATION')
+                const expected = this.assignment ?? this.reservation
+                const host = !!this.assignment
+                const next = profile(payload.multiplayer, host || !!this.session?.hosting, host)
+                const room = payload.room as RoomMetadata
+                const players = payload.players as MultiplayerPlayer[]
+                if (payload.roomId !== this.id || payload.selfPlayerId !== this.playerId
+                    || payload.ownerEpoch !== expected.ownerEpoch
+                    || payload.connectionGeneration !== expected.connectionGeneration
+                    || room.id !== this.id || !decimal(payload.revision) || !decimal(room.hostEpoch)
+                    || !Array.isArray(players) || players.some((player) => player.id === this.playerId) === host
+                    || (this.session && room.region !== this.session.region)) {
+                    throw new MultiplayerError('PROTOCOL_VIOLATION')
+                }
+                if (next?.hosting === 'dedicated') {
+                    if (!validId(room.hostPlayerId) || !positive(room.hostEpoch)
+                        || room.syncStarted !== (next.syncMode === 'sync' && room.hostStatus === 'active')
+                        || players.some((player) => player.id === room.hostPlayerId)
+                        || !Number.isInteger(room.maxPlayers) || room.maxPlayers < 2 || room.maxPlayers > 100
+                        || players.length > room.maxPlayers || room.creatorId === room.hostPlayerId
+                        || (this.assignment && (this.playerId !== room.hostPlayerId
+                            || room.maxPlayers !== window.playgamaLaunch?.group.maxPlayers
+                            || next.syncMode !== window.playgamaLaunch?.syncMode))
+                        || (room.hostStatus !== 'active' && !(this.assignment && room.hostStatus === 'preparing'))
+                        || (this.everConnected && (this.syncMode !== next.syncMode
+                            || this.ownerEpoch !== payload.ownerEpoch || this.hostPlayerId !== room.hostPlayerId
+                            || this.metadata.hostEpoch !== room.hostEpoch))) {
+                        throw new MultiplayerError('PROTOCOL_VIOLATION')
+                    }
+                }
+                const code = invitation(payload.inviteCode)
+                const region = this.http?.knownRegionOf(code)
+                if (region && region !== this.session?.region) throw new MultiplayerError('PROTOCOL_VIOLATION')
+                this.profile = next
+                this.budget = new SendBudget(next?.limits)
             } catch {
                 this.welcome.reject(new MultiplayerError('PROTOCOL_VIOLATION'))
                 return
@@ -403,11 +529,23 @@ export default class RoomHandle implements MultiplayerRoom {
             const pending = this.welcome
             this.welcome = undefined
             this.everConnected = true
+            if (this.profile?.hosting === 'relay') {
+                this.native?.send('control', {
+                    v: 1,
+                    command: 'capabilities',
+                    requestId: uuid(),
+                    payload: { roomId: this.id, ownerEpoch: this.ownerEpoch, bytes: true },
+                })
+            }
             pending.resolve()
             this.sync?.connected()
             this.playersChanged.emit(this.players)
             this.roomChanged.emit(this)
             this.emitState()
+            return
+        }
+        if (this.assignment && payload.roomId === this.id && payload.ownerEpoch !== this.ownerEpoch) {
+            this.finish(new MultiplayerError('ROOM_ENDED'))
             return
         }
         if (this.state !== 'connected' || payload.roomId !== this.id || payload.ownerEpoch !== this.ownerEpoch
@@ -435,7 +573,22 @@ export default class RoomHandle implements MultiplayerRoom {
         }
         if (BigInt(payload.revision) < BigInt(this.revision)) return
         this.revision = payload.revision
-        if (event === 'host_changed') {
+        if (this.syncMode) {
+            const role = event === 'room_updated' ? payload.room : payload
+            if (((event === 'host_changed' || event === 'room_updated')
+                && (role?.hostPlayerId !== this.hostPlayerId || role?.hostEpoch !== this.metadata.hostEpoch
+                    || !['preparing', 'active'].includes(role?.hostStatus)))
+                || ((event === 'player_joined' || event === 'player_updated') && payload.player?.id === this.hostPlayerId)) {
+                this.finish(new MultiplayerError('ROOM_ENDED'))
+                return
+            }
+        }
+        if (event === 'capabilities' && this.profile?.hosting === 'relay') {
+            if (typeof payload.bytes !== 'boolean' || !positive(payload.bytesRevision)
+                || BigInt(payload.bytesRevision) <= BigInt(this.profile.bytesRevision)) return
+            this.profile.bytes = payload.bytes
+            this.profile.bytesRevision = payload.bytesRevision
+        } else if (event === 'host_changed') {
             if (!decimal(payload.hostEpoch)) { this.finish(new MultiplayerError('PROTOCOL_VIOLATION')); return }
             Object.assign(this.metadata, {
                 hostPlayerId: payload.hostPlayerId,
@@ -444,10 +597,12 @@ export default class RoomHandle implements MultiplayerRoom {
                 syncStarted: payload.syncStarted,
             })
             this.sync?.metadata()
+            if (this.syncMode === 'raw') this.emitState()
             this.roomChanged.emit(this)
         } else if (event === 'room_updated') {
             this.metadata = copy(payload.room)
             this.sync?.metadata()
+            if (this.syncMode === 'raw') this.emitState()
             this.roomChanged.emit(this)
         } else if (event === 'player_joined' || event === 'player_updated') {
             this.members = this.members.filter((player) => player.id !== payload.player.id)
@@ -462,6 +617,7 @@ export default class RoomHandle implements MultiplayerRoom {
     private command(command: PendingCommand['command'], payload: object): Promise<void> {
         try {
             this.requireConnected()
+            if (this.assignment) throw new MultiplayerError('FORBIDDEN')
             if (this.controls.size >= 32) throw new MultiplayerError('RATE_LIMITED')
             encodeJson(payload)
             if (command === 'set_room' && this.metadata.creatorId !== this.playerId) throw new MultiplayerError('FORBIDDEN')
@@ -496,12 +652,17 @@ export default class RoomHandle implements MultiplayerRoom {
     private recover(httpOnly = false, retryAfterMs = 0): void {
         if (this.closed || this.recovery || !this.everConnected) return
         // A page frozen (background tab, sleeping device) past the return window has lost the seat.
+        if (this.native instanceof HostConnection) {
+            this.finish(new MultiplayerError('ROOM_ENDED'))
+            return
+        }
         if (this.native && Date.now() - this.native.receivedAt > RETURN_WINDOW_MS) {
             this.finish(new MultiplayerError('SEAT_EXPIRED'))
             return
         }
         const token = this.native?.token
         const { reservation } = this
+        this.clearQueue()
         this.native?.stop()
         this.state = 'reconnecting'
         this.sync?.disconnected()
@@ -533,8 +694,8 @@ export default class RoomHandle implements MultiplayerRoom {
             }
             await delay(Math.max(Number(retryAfterMs) || 0, Math.random() * 2000), signal, deadline)
             await admit({
-                http: this.http,
-                session: this.session,
+                http: this.http!,
+                session: this.session!,
                 path: '/rooms/rejoin',
                 body: { roomId: this.id },
                 deadline,
@@ -559,6 +720,7 @@ export default class RoomHandle implements MultiplayerRoom {
         this.closed = true
         this.state = 'disconnected'
         this.generation += 1
+        this.clearQueue()
         this.controller.abort()
         this.native?.stop()
         this.sync?.disconnected()

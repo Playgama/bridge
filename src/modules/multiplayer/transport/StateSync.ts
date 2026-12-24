@@ -3,6 +3,7 @@ import type { MultiplayerSyncOptions } from './types'
 import {
     decimal, encodeJson, decodeJson, frame, unframe, uuid,
 } from './protocol'
+import type { Profile } from './profile'
 import type { HostMetadata } from './protocol'
 
 export interface SyncContext extends HostMetadata {
@@ -11,6 +12,8 @@ export interface SyncContext extends HostMetadata {
     playerId: string
     ownerEpoch: string
     generation: number
+    limits: Profile['limits']
+    dedicated: boolean
 }
 
 export interface SyncTransport {
@@ -90,9 +93,9 @@ export default class StateSync {
 
     constructor(transport: SyncTransport, options: MultiplayerSyncOptions<object>) {
         const rate = options.updatesPerSecond ?? 10
-        if (!Number.isFinite(rate) || rate < 1 || rate > 10
+        if (!Number.isInteger(rate) || rate < 1 || rate > 100
             || typeof options.getState !== 'function' || typeof options.applyState !== 'function') {
-            throw new MultiplayerError('INVALID_REQUEST', 'syncState needs two callbacks and a rate from 1 to 10')
+            throw new MultiplayerError('INVALID_REQUEST', 'syncState needs two callbacks and a rate from 1 to 100')
         }
         this.transport = transport
         this.options = { ...options, updatesPerSecond: rate }
@@ -107,6 +110,7 @@ export default class StateSync {
         this.registered = false
         this.lastControl = -Infinity
         this.pausedUntil = 0
+        if (before.dedicated) this.retained = undefined
         if (this.retained && !this.apply(decodeJson(this.retained.payload, true) as object)) return
         const after = this.transport.context()
         if (this.disposed || !after.connected || before.generation !== after.generation
@@ -114,7 +118,8 @@ export default class StateSync {
         this.metadata()
         if (this.disposed || !this.transport.context().connected
             || before.generation !== this.transport.context().generation) return
-        this.timer = setInterval(() => this.tick(), 1000 / this.options.updatesPerSecond!)
+        const hz = Math.min(before.limits.syncHz, this.options.updatesPerSecond!)
+        this.timer = setInterval(() => this.tick(), Math.ceil(1000 / hz))
         this.tick()
     }
 
@@ -221,7 +226,9 @@ export default class StateSync {
                 || !decimal(header.seq) || BigInt(header.seq) <= this.lastApplied) return
             // Decode and validate before invoking application code, retaining separate immutable bytes.
             const state = decodeJson(payload, true) as object
-            const retained = { payload: payload.slice(), hostEpoch: context.hostEpoch, seq: header.seq }
+            const retained = context.dedicated ? undefined : {
+                payload: payload.slice(), hostEpoch: context.hostEpoch, seq: header.seq,
+            }
             const { assignment } = this
             if (!this.apply(state) || this.disposed || assignment !== this.assignment
                 || !this.transport.context().connected) return
@@ -256,7 +263,7 @@ export default class StateSync {
             return
         }
         if (!this.prepared) {
-            if (context.syncStarted && !this.retained) return
+            if (!context.dedicated && context.syncStarted && !this.retained) return
             const { assignment } = this
             if (this.retained && !this.apply(decodeJson(this.retained.payload, true) as object)) return
             if (assignment !== this.assignment || !this.canCapture()) return
@@ -274,6 +281,7 @@ export default class StateSync {
                     throw new MultiplayerError('SYNC_CALLBACK_FAILED', 'getState must be synchronous')
                 }
                 const payload = encodeJson(value, true)
+                if (payload.length > context.limits.maxPayload) throw new MultiplayerError('SYNC_STATE_TOO_LARGE')
                 if (assignment !== this.assignment || !this.canCapture()) return
                 this.seq += 1n
                 snapshot = { payload, hostEpoch: context.hostEpoch, seq: this.seq.toString() }
@@ -288,6 +296,9 @@ export default class StateSync {
                 hostEpoch: snapshot.hostEpoch,
                 seq: snapshot.seq,
             }, snapshot.payload)
+            if (message.length > context.limits.byteBurst) {
+                throw new MultiplayerError('SYNC_STATE_TOO_LARGE')
+            }
             if (this.transport.bytes(message)) this.lastSnapshot = now
         } catch (error) {
             this.fail(error instanceof MultiplayerError ? error : new MultiplayerError('SYNC_CALLBACK_FAILED'))

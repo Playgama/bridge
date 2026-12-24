@@ -213,6 +213,14 @@ class PlaygamaBridge {
             return Promise.resolve()
         }
 
+        // Runner supplies the public launch parameters before the first script.
+        // No platform bootstrap, remote configuration, ads or input handlers in this document.
+        if (window.playgamaLaunch) {
+            this.#modules[MODULE_NAME.MULTIPLAYER] = multiplayerModule
+            this.#isInitialized = true
+            return
+        }
+
         if (!this.#initializationPromiseDecorator) {
             this.#initializationPromiseDecorator = new Deferred<void>()
 

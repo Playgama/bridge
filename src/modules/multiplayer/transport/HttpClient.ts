@@ -1,4 +1,5 @@
 /* eslint-disable no-await-in-loop -- Retries must preserve one sequential operation. */
+import { requestTicket } from './qa'
 import { MultiplayerError } from './types'
 import type { MultiplayerConfig, MultiplayerRegion, MultiplayerRegionList } from './types'
 import { INVITE_PREFIX_REGIONS, validateConfig } from './protocol'
@@ -55,7 +56,7 @@ export default class HttpClient {
         this.config = { ...config, apiBase: config.apiBase.replace(/\/+$/, '') }
         this.headers = headers
         this.selectedRegion = config.region
-        if (!this.selectedRegion) {
+        if (!config.dedicated && !this.selectedRegion) {
             try {
                 const selected = sessionStorage.getItem(this.selectionKey())
                 if (selected) this.selectedRegion = selected
@@ -73,6 +74,7 @@ export default class HttpClient {
 
     selectRegion(region: MultiplayerRegion): void {
         this.selectedRegion = region
+        if (this.config.dedicated) return
         try { sessionStorage.setItem(this.selectionKey(), region) } catch { /* Storage is optional. */ }
     }
 
@@ -110,6 +112,7 @@ export default class HttpClient {
     async session(region = this.selectedRegion): Promise<Session> {
         if (region) {
             const existing = this.sessions.get(region) || this.restore(region)
+            if (existing?.hosting && Date.parse(existing.expiresAt) <= Date.now()) this.forget(existing)
             if (existing && Date.parse(existing.expiresAt) > Date.now()) {
                 if (Date.now() - (existing.refreshedAt || 0) >= 12 * 3600 * 1000) await this.refresh(existing)
                 return existing
@@ -130,14 +133,18 @@ export default class HttpClient {
         session?: Session,
         key?: string,
         signal?: AbortSignal,
-        deadline = Date.now() + 120000,
+        until?: number,
+        entry?: { posts: number },
     ): Promise<T> {
+        const deadline = until ?? Date.now() + 120000
         const serialized = body === undefined ? undefined : JSON.stringify(body)
         if (serialized && new TextEncoder().encode(serialized).length > 16384) {
             throw new MultiplayerError('INVALID_REQUEST', 'Request exceeds 16384 bytes')
         }
         let attempt = 0
         while (true) {
+            if (entry && entry.posts >= 46) throw new MultiplayerError('NETWORK_TIMEOUT')
+            const ticket = this.config.dedicated && path === '/sessions' ? await requestTicket() : undefined
             const time = remaining(deadline, signal)
             if (session && Date.parse(session.expiresAt) <= Date.now()) throw new MultiplayerError('UNAUTHORIZED')
             const controller = new AbortController()
@@ -146,11 +153,17 @@ export default class HttpClient {
             const timeout = setTimeout(abort, Math.min(10000, time))
             let retryAfter = 0
             try {
-                const response = await fetch(`${session?.apiBase || this.config.apiBase}${path}`, {
+                const interrupted = new Promise<never>((_, reject) => {
+                    controller.signal.addEventListener('abort', () => reject(new Error()), { once: true })
+                })
+                if (entry) Object.assign(entry, { posts: entry.posts + 1 })
+                const response = await Promise.race([interrupted, fetch(`${session?.apiBase || this.config.apiBase}${path}`, {
                     method: serialized === undefined ? 'GET' : 'POST',
                     credentials: 'omit',
+                    ...(this.config.dedicated ? { redirect: 'error' } : {}),
                     headers: {
-                        ...this.headers(),
+                        ...(this.config.dedicated ? { 'x-platform-id': 'qa_tool' } : this.headers()),
+                        ...(ticket ? { 'x-dedicated-ticket': ticket } : {}),
                         'Content-Type': 'application/json',
                         'x-public-token': this.config.appToken,
                         ...(session ? { Authorization: `Bearer ${session.sessionToken}` } : {}),
@@ -158,17 +171,20 @@ export default class HttpClient {
                     },
                     body: serialized,
                     signal: controller.signal,
-                })
+                })])
                 const retryHeader = response.headers.get('Retry-After')
                 if (retryHeader) {
                     retryAfter = /^\d+(\.\d+)?$/.test(retryHeader)
                         ? Number(retryHeader) * 1000 : Math.max(0, Date.parse(retryHeader) - Date.now())
                 }
-                const result = await response.json()
+                const result = await Promise.race([interrupted, response.json()])
                 remaining(deadline, signal)
-                if (response.ok && result.status !== 'pending') return result as T
+                if (this.config.dedicated && session && [401, 403].includes(response.status)) {
+                    this.forget(session)
+                }
+                if (response.ok && response.status !== 202 && result.status !== 'pending') return result as T
                 if (response.status === 202 && result.status === 'pending') {
-                    retryAfter = Math.max(retryAfter, Number(result.retryAfterMs) || 1000)
+                    retryAfter = Math.max(retryAfter, Number(result.retryAfterMs ?? 1000))
                 } else if (response.status === 429 || response.status >= 500) {
                     retryAfter = Math.max(retryAfter, Number(result.error?.retryAfterMs) || 0)
                 } else {
@@ -182,9 +198,11 @@ export default class HttpClient {
                 clearTimeout(timeout)
                 signal?.removeEventListener('abort', abort)
             }
+            if (entry && entry.posts >= 46) throw new MultiplayerError('NETWORK_TIMEOUT')
             const backoff = Math.min(5000, 500 * (2 ** Math.min(attempt, 4)))
             attempt += 1
-            await delay(Math.max(retryAfter, backoff + Math.random() * 250), signal, deadline)
+            const wait = entry ? Math.min(backoff, 750) + Math.random() * 250 : backoff + Math.random() * 250
+            await delay(Math.max(Number.isFinite(retryAfter) ? retryAfter : 1000, wait), signal, deadline)
         }
     }
 
@@ -193,6 +211,7 @@ export default class HttpClient {
         if (!pending) {
             pending = this.request<{ sessionId: string; expiresAt: string }>('/sessions/refresh', {}, session)
                 .then((result) => {
+                    if (session.hosting && this.sessions.get(session.region) !== session) return
                     if (result.sessionId !== session.sessionId) throw new MultiplayerError('PROTOCOL_VIOLATION')
                     Object.assign(session, { expiresAt: result.expiresAt, refreshedAt: Date.now() })
                     this.persist(session)
@@ -229,7 +248,15 @@ export default class HttpClient {
         this.refreshTimers.set(session, timer)
     }
 
+    private forget(session: Session): void {
+        if (this.sessions.get(session.region) === session) this.sessions.delete(session.region)
+        clearTimeout(this.refreshTimers.get(session))
+        this.refreshTimers.delete(session)
+        Object.assign(session, { expiresAt: new Date(0).toISOString() })
+    }
+
     private restore(region: MultiplayerRegion): Session | undefined {
+        if (this.config.dedicated) return undefined
         try {
             const saved = sessionStorage.getItem(this.storageKey(region))
             if (!saved) return undefined
@@ -245,13 +272,15 @@ export default class HttpClient {
     }
 
     private persist(session: Session): void {
+        if (this.config.dedicated) return
         try { sessionStorage.setItem(this.storageKey(session.region), JSON.stringify(session)) } catch { /* Memory-only works. */ }
     }
 
     private validateSession(session: Session, region?: MultiplayerRegion): void {
         const endpoint = new URL(session.apiBase)
         const root = new URL(this.config.apiBase)
-        if (session.protocolVersion !== 1 || !session.sessionId || !session.sessionToken
+        if (session.hosting !== (this.config.dedicated ? 'dedicated' : undefined)
+            || session.protocolVersion !== 1 || !session.sessionId || !session.sessionToken
             || typeof session.region !== 'string' || !session.region || (region && session.region !== region)
             || !Number.isFinite(Date.parse(session.expiresAt))
             || endpoint.origin !== root.origin
@@ -262,7 +291,9 @@ export default class HttpClient {
     }
 
     private async createSession(region?: MultiplayerRegion): Promise<Session> {
-        const incoming = await this.request<Session>('/sessions', region ? { region } : {})
+        const incoming = await this.request<Session>('/sessions', {
+            ...(this.config.dedicated ? { hosting: 'dedicated' } : {}), region,
+        })
         this.validateSession(incoming, region)
         // Default-region and invite-region creation may race. Select one identity BEFORE any room POST.
         const established = this.sessions.get(incoming.region) || this.restore(incoming.region)

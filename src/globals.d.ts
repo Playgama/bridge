@@ -35,6 +35,12 @@ declare global {
     const __INCLUDE_SAMSUNG__: boolean
 
     interface Window {
+        readonly playgamaLaunch?: {
+            readonly role: 'host'
+            readonly group: { readonly properties: Record<string, unknown>; readonly maxPlayers: number }
+            readonly syncMode: 'raw' | 'sync'
+        }
+        readonly playgamaHostPort?: MessagePort
         bridge?: unknown
         playgamaBridge?: unknown
         adsbygoogle?: unknown[] & { push?: (config: Record<string, unknown>) => unknown }
