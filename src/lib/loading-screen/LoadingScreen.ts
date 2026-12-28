@@ -26,7 +26,7 @@ import {
 } from './constants'
 import type { LoadingScreenView } from './types'
 import LogoLoadingView from './LogoLoadingView'
-import RingLoadingView from './RingLoadingView'
+import RingLoadingView, { type RingColors } from './RingLoadingView'
 import PlaygamaLoadingView from './PlaygamaLoadingView'
 import XmasLoadingView from './XmasLoadingView'
 import waitForSmoothFrames from './waitForSmoothFrames'
@@ -36,6 +36,7 @@ export interface LoadingScreenOptions {
     type?: LoadingScreenType
     logo?: LoadingLogoType
     showLoadingText?: boolean
+    ringColors?: RingColors
 }
 
 class LoadingScreen {
@@ -62,8 +63,9 @@ class LoadingScreen {
         type = LOADING_SCREEN_TYPE.PLAYGAMA,
         logo = LOADING_LOGO_TYPE.FULL,
         showLoadingText = false,
+        ringColors,
     }: LoadingScreenOptions = {}): void {
-        this.#view = this.#createView(type, logo, showLoadingText)
+        this.#view = this.#createView(type, logo, showLoadingText, ringColors)
         this.#view.show()
     }
 
@@ -123,10 +125,15 @@ class LoadingScreen {
         return Promise.race([this.#hideGate.catch(() => {}), timeout])
     }
 
-    #createView(type: LoadingScreenType, logo: LoadingLogoType, showLoadingText: boolean): LoadingScreenView {
+    #createView(
+        type: LoadingScreenType,
+        logo: LoadingLogoType,
+        showLoadingText: boolean,
+        ringColors?: RingColors,
+    ): LoadingScreenView {
         switch (type) {
             case LOADING_SCREEN_TYPE.RING:
-                return new RingLoadingView()
+                return new RingLoadingView(ringColors)
             case LOADING_SCREEN_TYPE.LOGO: {
                 const preset = LOADING_SCREEN_LOGO_PRESETS[logo] ?? LOADING_SCREEN_LOGO_PRESETS[LOADING_LOGO_TYPE.FULL]
                 return new LogoLoadingView(preset, showLoadingText)

@@ -35,6 +35,7 @@ import { LEADERBOARD_TYPE, type LeaderboardType } from '../modules/leaderboards/
 const SUBSCRIBE_BUTTON_TYPE = {
     ROLL: 'roll',
     BOUNCE: 'bounce',
+    IMAGE: 'image',
 } as const
 export type YoutubeSubscribeButtonType = typeof SUBSCRIBE_BUTTON_TYPE[keyof typeof SUBSCRIBE_BUTTON_TYPE]
 
@@ -60,7 +61,8 @@ const rollTextColor = `var(${SUBSCRIBE_BUTTON_TEXT_COLOR_VAR}, #FFFFFF)`
 const bounceColor = `var(${SUBSCRIBE_BUTTON_COLOR_VAR}, #45C9F2)`
 const bounceTextColor = `var(${SUBSCRIBE_BUTTON_TEXT_COLOR_VAR}, #102B3C)`
 
-const SUBSCRIBE_BUTTON_VARIANTS: Record<YoutubeSubscribeButtonType, SubscribeButtonVariant> = {
+type BuiltInButtonType = Exclude<YoutubeSubscribeButtonType, typeof SUBSCRIBE_BUTTON_TYPE.IMAGE>
+const SUBSCRIBE_BUTTON_VARIANTS: Record<BuiltInButtonType, SubscribeButtonVariant> = {
     // The button pops up, gets pressed, then shrinks while the ball rolls over it
     // and its arrow turns into a pointing hand.
     [SUBSCRIBE_BUTTON_TYPE.ROLL]: {
@@ -462,7 +464,7 @@ class YoutubePlatformBridge extends PlatformBridgeBase {
     // storage
     #platformLanguage: string | undefined
 
-    #subscribeButton: HTMLDivElement | null = null
+    #subscribeButton: HTMLElement | null = null
 
     #videoPreview: HTMLDivElement | null = null
 
@@ -637,14 +639,36 @@ class YoutubePlatformBridge extends PlatformBridgeBase {
         crossPromoModule.show()
     }
 
-    #createSubscribeButton(): HTMLDivElement {
+    #createSubscribeButton(): HTMLElement {
+        const { youtubeSubscribeButtonType: type, youtubeSubscribeButtonImage: src } = this._options
+        if (type !== SUBSCRIBE_BUTTON_TYPE.IMAGE || typeof src !== 'string' || !src.trim()) {
+            return this.#createBuiltInButton(type === SUBSCRIBE_BUTTON_TYPE.BOUNCE ? type : SUBSCRIBE_BUTTON_TYPE.ROLL)
+        }
+
+        const image = document.createElement('img')
+        image.id = 'bridge-youtube-subscribe-image'
+        image.alt = ''
+        image.style.cssText = `
+            position: fixed; left: 24px; bottom: 16px; max-width: calc(100vw - 48px);
+            height: auto; pointer-events: none; z-index: 9999999;
+        `
+        image.onerror = () => {
+            if (this.#subscribeButton === image) {
+                image.remove()
+                this.#subscribeButton = this.#createBuiltInButton(SUBSCRIBE_BUTTON_TYPE.ROLL)
+            }
+        }
+        image.src = src
+        document.body.appendChild(image)
+        return image
+    }
+
+    #createBuiltInButton(type: BuiltInButtonType): HTMLDivElement {
         const {
-            youtubeSubscribeButtonType: type,
             youtubeSubscribeButtonColor: color,
             youtubeSubscribeButtonTextColor: textColor,
         } = this._options
-        const variant = SUBSCRIBE_BUTTON_VARIANTS[type ?? SUBSCRIBE_BUTTON_TYPE.ROLL]
-            ?? SUBSCRIBE_BUTTON_VARIANTS[SUBSCRIBE_BUTTON_TYPE.ROLL]
+        const variant = SUBSCRIBE_BUTTON_VARIANTS[type]
 
         if (!document.getElementById(variant.stylesId)) {
             const style = document.createElement('style')

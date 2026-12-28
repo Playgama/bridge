@@ -35,10 +35,18 @@ import type { LoadingScreenView } from './types'
 
 const easeInOut = (x: number): number => (x < 0.5 ? 2 * x * x : 1 - ((-2 * x + 2) ** 2) / 2)
 
+export interface RingColors {
+    background?: string
+    ring?: string
+    text?: string
+}
+
 // Tilted spinning "snake" ring with a percent counter in the middle. The snake is
 // drawn clockwise from a thin transparent tail to a cut-off head; at 100% the head
 // catches up with the tail and the ring closes before the screen fades out.
 class RingLoadingView implements LoadingScreenView {
+    #colors?: RingColors
+
     #overlay: HTMLDivElement | null = null
 
     #ring: HTMLDivElement | null = null
@@ -46,6 +54,10 @@ class RingLoadingView implements LoadingScreenView {
     #path: SVGPathElement | null = null
 
     #percent: HTMLDivElement | null = null
+
+    constructor(colors?: RingColors) {
+        this.#colors = colors
+    }
 
     show(): void {
         this.#injectStyles()
@@ -69,6 +81,10 @@ class RingLoadingView implements LoadingScreenView {
         this.#ring = overlay.querySelector('.ring-loading-ring')
         this.#path = overlay.querySelector('path')
         this.#percent = overlay.querySelector('.ring-loading-percent')
+        const { background, ring, text } = this.#colors ?? {}
+        if (background) overlay.style.backgroundColor = background
+        if (text && this.#percent) this.#percent.style.color = text
+        if (ring && this.#path && CSS.supports('color', ring)) this.#path.style.fill = ring
         this.#build(0)
     }
 
