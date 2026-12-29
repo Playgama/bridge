@@ -36,6 +36,7 @@ import {
     ERROR_QUEUE_LIMIT,
     KEEPALIVE_BODY_LIMIT,
     GAME_ID_HOST_PATTERNS,
+    IMMEDIATE_FLUSH_EVENTS,
 } from './constants'
 import type {
     AnalyticsBridgeContract,
@@ -87,7 +88,13 @@ class AnalyticsModule extends ModuleBase<AnalyticsBridgeContract> {
     #isCompressionSupported = typeof CompressionStream !== 'undefined'
 
     #gameplayMilestones = new GameplayMilestoneTracker(
-        (eventName: string) => this.#sendInternal(eventName),
+        (eventName: string) => {
+            this.#sendInternal(eventName)
+
+            if (IMMEDIATE_FLUSH_EVENTS.includes(eventName)) {
+                this.#flush()
+            }
+        },
     )
 
     constructor() {
