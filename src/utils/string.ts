@@ -21,39 +21,16 @@ export const isBase64Image = function isBase64Image(str: string): boolean {
 }
 
 export function deformatPrice(priceStr: string): number {
-    const cleaned = priceStr.replace(/[^\d.,-]/g, '')
+    const cleaned = priceStr
+        .replace(/[^\d.,]/g, '')
+        .replace(/^[.,]+|[.,]+$/g, '')
 
-    if (cleaned.includes('.') && cleaned.includes(',') && cleaned.indexOf(',') < cleaned.indexOf('.')) {
-        return parseFloat(cleaned.replace(/,/g, ''))
+    const decimal = cleaned.match(/^(.*)[.,](\d{1,2})$/)
+    if (decimal) {
+        return parseFloat(`${decimal[1].replace(/[.,]/g, '')}.${decimal[2]}`)
     }
 
-    if (cleaned.includes('.') && cleaned.includes(',') && cleaned.indexOf(',') > cleaned.indexOf('.')) {
-        return parseFloat(cleaned.replace(/\./g, '').replace(',', '.'))
-    }
-
-    if (cleaned.includes(',')
-        && cleaned.lastIndexOf(',') !== -1
-        && cleaned.lastIndexOf(',') === cleaned.length - 4) {
-        return parseInt(cleaned.replace(/,/, ''), 10)
-    }
-
-    if (cleaned.includes(',')
-        && cleaned.lastIndexOf(',') !== -1
-        && cleaned.lastIndexOf(',') !== cleaned.length - 3) {
-        return parseFloat(cleaned.replace(',', '.'))
-    }
-
-    if (cleaned.includes('.')
-        && cleaned.lastIndexOf('.') !== -1
-        && cleaned.lastIndexOf('.') === cleaned.length - 4) {
-        return parseInt(cleaned.replace(/\./, ''), 10)
-    }
-
-    if (cleaned.includes('.')) {
-        return parseFloat(cleaned)
-    }
-
-    return parseInt(cleaned, 10)
+    return parseInt(cleaned.replace(/[.,]/g, ''), 10)
 }
 
 // Fast non-cryptographic 32-bit FNV-1a hash, returned as a hex string
