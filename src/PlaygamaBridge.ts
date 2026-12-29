@@ -42,8 +42,6 @@ import {
     LOADING_SCREEN_TYPE,
     LOADING_SCREEN_QUERY_PARAM,
     LOADING_LOGO_TYPE,
-    LOADING_SCREEN_XMAS_END_DATE,
-    type LoadingScreenType,
 } from './lib/loading-screen'
 import { LoadingSound } from './lib/loading-sound'
 import { SafeArea } from './lib/safe-area'
@@ -359,16 +357,9 @@ class PlaygamaBridge {
             ?? (options.disableLoadingLogo ? LOADING_SCREEN_TYPE.NONE : LOADING_SCREEN_TYPE.PLAYGAMA)
         // The Playgama loader is the "playgama" lettering itself, so the platforms
         // that restrict third-party branding get the logo loader instead.
-        let type: LoadingScreenType = isBrandingRestricted && configType === LOADING_SCREEN_TYPE.PLAYGAMA
+        const type = isBrandingRestricted && configType === LOADING_SCREEN_TYPE.PLAYGAMA
             ? LOADING_SCREEN_TYPE.LOGO
             : configType
-
-        // Seasonal: every game on Playgama gets the Christmas loader until the end date.
-        if (bridge.platformId === PLATFORM_ID.PLAYGAMA
-            && type !== LOADING_SCREEN_TYPE.NONE
-            && Date.now() < LOADING_SCREEN_XMAS_END_DATE) {
-            type = LOADING_SCREEN_TYPE.XMAS
-        }
 
         if (type !== LOADING_SCREEN_TYPE.NONE && !isDisabledByUrl) {
             const configLogo = options.loadingLogoType
