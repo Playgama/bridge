@@ -18,10 +18,19 @@
 import ModuleBase, { type PlatformBridgeLike } from '../ModuleBase'
 import type { PlatformId } from '../platform/constants'
 import { MODULE_NAME } from '../../constants'
-import { LEADERBOARD_TYPE, LEADERBOARD_PERIOD, type LeaderboardType } from './constants'
+import {
+    LEADERBOARD_TYPE,
+    LEADERBOARD_PERIOD,
+    LEADERBOARD_SAAS_NOT_FOUND_MESSAGE,
+    LEADERBOARD_SAAS_FAILED_MESSAGE,
+    type LeaderboardType,
+} from './constants'
 import type { LeaderboardEntriesOptions, LeaderboardEntry } from './types'
 import bridgeConfig from '../../lib/bridge-config'
 import SaasRequest, { type SaasBridgeLike } from '../../lib/SaasRequest'
+import SaasRequestError from '../../lib/SaasRequestError'
+import logger from '../../lib/logger'
+import errorTracker from '../analytics/ErrorTracker'
 
 export interface LeaderboardMapping {
     id: string
@@ -37,6 +46,8 @@ export interface LeaderboardsBridgeOptions {
 export interface LeaderboardsBridgeContract extends PlatformBridgeLike {
     platformId: PlatformId
     playerId: string | null
+    playerName: string | null
+    playerPhotos: string[]
     leaderboardsType: LeaderboardType
     options: LeaderboardsBridgeOptions
     leaderboardsSetScore(id: string | null | undefined, score: number, isMain: boolean): Promise<unknown>
@@ -61,7 +72,9 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         return this
     }
 
-    setScore(id: string, score: number): Promise<unknown> {
+    setScore(rawId: string, score: number): Promise<unknown> {
+        const id = this.#normalizeId(rawId)
+
         if (this.type === LEADERBOARD_TYPE.NOT_AVAILABLE) {
             return Promise.reject()
         }
@@ -73,6 +86,7 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
             }
 
             return this.#saas.post(`leaderboards/${id}`, { score })
+                .catch((error: unknown) => this.#handleSaasError(id, error))
         }
 
         const modifiedId = this._getPlatformLeaderboardId(id)
@@ -83,7 +97,9 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
 
     // `options.period` picks the standing to read; only SaaS leaderboards have
     // periods other than permanent.
-    getEntries(id: string, options?: LeaderboardEntriesOptions): Promise<LeaderboardEntry[]> {
+    getEntries(rawId: string, options?: LeaderboardEntriesOptions): Promise<LeaderboardEntry[]> {
+        const id = this.#normalizeId(rawId)
+
         if (this.type !== LEADERBOARD_TYPE.IN_GAME) {
             return Promise.reject()
         }
@@ -96,6 +112,8 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         if (this.#saas) {
             const query = period === LEADERBOARD_PERIOD.PERMANENT ? '' : `?period=${period}`
             return this.#saas.get<LeaderboardEntry[]>(`leaderboards/${id}${query}`)
+                .then((entries) => this.#applyLocalPlayer(entries))
+                .catch((error: unknown) => this.#handleSaasError(id, error))
         }
 
         if (period !== LEADERBOARD_PERIOD.PERMANENT) {
@@ -104,10 +122,13 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
 
         const modifiedId = this._getPlatformLeaderboardId(id)
 
-        return this._platformBridge.leaderboardsGetEntries(modifiedId) as Promise<LeaderboardEntry[]>
+        return this._platformBridge.leaderboardsGetEntries(modifiedId)
+            .then((entries) => this.#applyLocalPlayer(entries as LeaderboardEntry[]))
     }
 
-    showNativePopup(id: string): Promise<unknown> {
+    showNativePopup(rawId: string): Promise<unknown> {
+        const id = this.#normalizeId(rawId)
+
         if (this._platformBridge.leaderboardsType !== LEADERBOARD_TYPE.NATIVE_POPUP) {
             return Promise.reject()
         }
@@ -137,6 +158,36 @@ class LeaderboardsModule extends ModuleBase<LeaderboardsBridgeContract> {
         }
 
         return id
+    }
+
+    // The local player's entry shows the current player module name and avatar, so the
+    // leaderboard never disagrees with the rest of the game.
+    #applyLocalPlayer(entries: LeaderboardEntry[]): LeaderboardEntry[] {
+        const { playerId, playerName, playerPhotos } = this._platformBridge
+        if (!playerId || !Array.isArray(entries)) {
+            return entries
+        }
+
+        return entries.map((entry) => (entry && String(entry.id) === playerId
+            ? { ...entry, name: playerName || entry.name, photo: playerPhotos[0] ?? null }
+            : entry))
+    }
+
+    // Logs the failure and reports it to the game error tracker, then keeps the promise rejected
+    #handleSaasError(id: string, error: unknown): never {
+        if (error instanceof SaasRequestError) {
+            const template = error.status === 404 ? LEADERBOARD_SAAS_NOT_FOUND_MESSAGE : LEADERBOARD_SAAS_FAILED_MESSAGE
+            const message = template.replace('{id}', id).replace('{status}', String(error.status))
+            logger.error(message)
+            errorTracker.report(message, error)
+        }
+
+        throw error
+    }
+
+    // Games often pass ids with stray spaces (copied from configs or typed in engine editors).
+    #normalizeId(id: string): string {
+        return typeof id === 'string' ? id.trim() : id
     }
 
     #getIsMain(id: string): boolean {

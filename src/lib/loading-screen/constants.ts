@@ -39,6 +39,9 @@ export const LOADING_SCREEN_TYPE = {
 } as const
 export type LoadingScreenType = typeof LOADING_SCREEN_TYPE[keyof typeof LOADING_SCREEN_TYPE]
 
+// URL parameter that turns the loading screen off when set to 'none', whatever the config says.
+export const LOADING_SCREEN_QUERY_PARAM = 'loading_screen'
+
 // full: icon + "BRIDGE" + "playgama", medium: icon + "BRIDGE", short: icon only.
 export const LOADING_LOGO_TYPE = {
     FULL: 'full',

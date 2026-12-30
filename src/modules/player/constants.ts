@@ -20,3 +20,10 @@ export const GUEST_ID_STORAGE_KEY = 'bridge-player-guest-id'
 // Key used by SDK v1 (main). Read once on upgrade so existing guest players keep
 // their stable identity, then re-persisted under GUEST_ID_STORAGE_KEY.
 export const LEGACY_GUEST_ID_STORAGE_KEY = 'bridge_player_guest_id'
+
+// Re-read the signed platform profile this long before its token expires. Must stay below
+// the Playgama SDK's own cache margin (30s), otherwise the SDK returns the cached, expiring token.
+export const PLAYER_TOKEN_REFRESH_MARGIN_MS = 10_000
+
+// Delay before another attempt when a re-read did not bring a fresh token.
+export const PLAYER_TOKEN_REFRESH_RETRY_MS = 30_000

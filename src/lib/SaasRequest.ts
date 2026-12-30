@@ -18,11 +18,13 @@
 import type { JsonValue } from '../utils'
 import bridgeConfig from './bridge-config'
 import { getApiOrigin } from './apiOrigin'
+import SaasRequestError from './SaasRequestError'
 
 const SAAS_PATH = '/api/bridge/v1'
 
 export interface SaasBridgeLike {
     playerId?: string | null
+    playerToken?: string | null
     platformId: string
 }
 
@@ -37,11 +39,19 @@ export default class SaasRequest {
     }
 
     get xHeaders(): Record<string, string> {
-        return {
+        const headers: Record<string, string> = {
             'x-player-id': this.#bridge.playerId || '',
             'x-platform-id': this.#bridge.platformId,
             'x-public-token': bridgeConfig.getValues().saas?.publicToken || '',
         }
+
+        // Sent only when present: the SaaS treats an empty token as a failed proof
+        const { playerToken } = this.#bridge
+        if (playerToken) {
+            headers['x-player-token'] = playerToken
+        }
+
+        return headers
     }
 
     #bridge: SaasBridgeLike
@@ -51,19 +61,25 @@ export default class SaasRequest {
     }
 
     get<T = unknown>(url: string): Promise<T> {
-        return fetch(`${this.baseUrl}/${url}`, {
-            method: 'GET',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json', ...this.xHeaders },
-        }).then((response) => response.json() as Promise<T>)
+        return this.#request<T>(url, { method: 'GET' })
     }
 
     post<T = unknown>(url: string, data: JsonValue): Promise<T> {
-        return fetch(`${this.baseUrl}/${url}`, {
-            method: 'POST',
-            body: JSON.stringify(data),
+        return this.#request<T>(url, { method: 'POST', body: JSON.stringify(data) })
+    }
+
+    // Non-2xx responses reject, so callers never receive an error body as a result.
+    async #request<T>(url: string, init: RequestInit): Promise<T> {
+        const response = await fetch(`${this.baseUrl}/${url}`, {
+            ...init,
             credentials: 'include',
             headers: { 'Content-Type': 'application/json', ...this.xHeaders },
-        }).then((response) => response.json() as Promise<T>)
+        })
+
+        if (!response.ok) {
+            throw new SaasRequestError(response.status)
+        }
+
+        return response.json() as Promise<T>
     }
 }

@@ -197,6 +197,15 @@ class ErrorTracker {
         return errors
     }
 
+    // Records an error the SDK detected itself; the logger output is skipped by the console capture
+    report(message: string, error?: unknown): void {
+        if (!this.#isInstalled) {
+            return
+        }
+
+        this.#capture(buildDetails(GAME_ERROR_TYPE.CONSOLE, message, getStack(error)))
+    }
+
     #uninstall(): void {
         if (!this.#isInstalled) {
             return

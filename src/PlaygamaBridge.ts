@@ -40,6 +40,7 @@ import Deferred from './lib/Deferred'
 import {
     loadingScreen,
     LOADING_SCREEN_TYPE,
+    LOADING_SCREEN_QUERY_PARAM,
     LOADING_LOGO_TYPE,
     LOADING_SCREEN_XMAS_END_DATE,
     type LoadingScreenType,
@@ -349,6 +350,9 @@ class PlaygamaBridge {
         const isBrandingRestricted = bridge.platformId === PLATFORM_ID.YANDEX
             || bridge.platformId === PLATFORM_ID.Y8
 
+        const isDisabledByUrl = new URL(window.location.href).searchParams
+            .get(LOADING_SCREEN_QUERY_PARAM) === LOADING_SCREEN_TYPE.NONE
+
         // disableLoadingLogo and showFullLoadingLogo are legacy options, used only
         // when the new ones are not set.
         const configType = options.loadingScreenType
@@ -366,7 +370,7 @@ class PlaygamaBridge {
             type = LOADING_SCREEN_TYPE.XMAS
         }
 
-        if (type !== LOADING_SCREEN_TYPE.NONE) {
+        if (type !== LOADING_SCREEN_TYPE.NONE && !isDisabledByUrl) {
             const configLogo = options.loadingLogoType
                 ?? (options.showFullLoadingLogo === false ? LOADING_LOGO_TYPE.MEDIUM : LOADING_LOGO_TYPE.FULL)
             // No "playgama" lettering where the platform restricts third-party branding.
@@ -375,7 +379,9 @@ class PlaygamaBridge {
                 : configLogo
             const showLoadingText = bridge.platformId === PLATFORM_ID.XIAOMI
                 || options.showLoadingText === true
-            loadingScreen.show({ type, logo, showLoadingText })
+            loadingScreen.show({
+                type, logo, showLoadingText, ringColors: options.loadingScreenRingColors,
+            })
 
             if (options.loadingSound?.url) {
                 this.#loadingSound = new LoadingSound(options.loadingSound)

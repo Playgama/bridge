@@ -30,6 +30,9 @@ export const GAME_ID_HOST_PATTERNS: Partial<Record<PlatformId, RegExp>> = {
 
 export const GAMEPLAY_MILESTONES_SECONDS = [30, 60] as const
 
+// Key metrics are calculated by these milestones, so the queue is sent right away instead of waiting for the next ping
+export const IMMEDIATE_FLUSH_EVENTS: readonly string[] = ['gameplay_30s']
+
 export const GAME_ERROR_TYPE = {
     ERROR: 'error',
     REJECTION: 'rejection',

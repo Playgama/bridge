@@ -176,6 +176,11 @@ class PlatformBridgeBase {
         return this._playerExtra
     }
 
+    // Signed platform token the SaaS verifies to trust the player id
+    get playerToken(): string | null {
+        return null
+    }
+
     get isPlayerEditProfileSupported(): boolean {
         return false
     }

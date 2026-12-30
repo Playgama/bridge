@@ -28,6 +28,8 @@ import {
     INTERSTITIAL_STATE,
     REWARDED_STATE,
 } from '../modules/advertisement/constants'
+import { getGuestUser } from '../modules/player'
+import { PLAYER_TOKEN_REFRESH_MARGIN_MS, PLAYER_TOKEN_REFRESH_RETRY_MS } from '../modules/player/constants'
 import type { WriteBatch } from '../modules/storage/types'
 import type { PostLaunchOptions } from '../modules/social/types'
 import type { SafeAreaInsets } from '../lib/safe-area'
@@ -44,10 +46,17 @@ type AdResponseDetails = {
 
 interface PlaygamaPlayer {
     isAuthorized: boolean
-    id: string
-    name: string
+    id: string | null
+    publisherPlayerId?: string | null
+    name: string | null
     photos: string[]
     [key: string]: unknown
+}
+
+// Name and avatar the player saved in the portal profile popup.
+interface PlaygamaChangedProfile {
+    name: string
+    avatarUrl: string
 }
 
 interface PlaygamaPurchase {
@@ -121,11 +130,11 @@ interface PlaygamaSdk {
         checkAdBlock(): Promise<boolean>
     }
     userService: {
-        getUser(): Promise<PlaygamaPlayer>
+        getUser(): Promise<PlaygamaPlayer | null>
         authorizeUser(): Promise<unknown>
         // Opens the portal popup where the player edits their name and avatar.
-        changeName?: () => Promise<Partial<PlaygamaPlayer>>
-        getIsChangeNameSupported?: () => boolean
+        changeUserProfile?: () => Promise<PlaygamaChangedProfile>
+        isChangeUserProfileSupported?: () => boolean
     }
     cloudSaveApi: {
         getState(): Promise<AnyRecord>
@@ -286,8 +295,18 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
         return this.#isPlayerAuthorizationSupported
     }
 
+    get playerToken(): string | null {
+        const { jwt } = this._playerExtra
+        return this._isPlayerAuthorized && typeof jwt === 'string' && jwt ? jwt : null
+    }
+
     get isPlayerEditProfileSupported(): boolean {
-        return this.#isSupported(this.#userService, 'changeName', 'getIsChangeNameSupported')
+        // Unlike other features, a missing support flag means the host does not support the editor
+        if (typeof this.#userService?.isChangeUserProfileSupported !== 'function') {
+            return false
+        }
+
+        return this.#isSupported(this.#userService, 'changeUserProfile', 'isChangeUserProfileSupported')
     }
 
     // payments
@@ -345,6 +364,8 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
     #isCloudSaveSupported = true
 
     #isPlayerAuthorizationSupported = true
+
+    #playerRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
     // Catalog entries accepted from the platform supply the displayed purchase terms.
     #paymentsPlatformCatalog = new Map<string, PlaygamaCatalogProduct>()
@@ -536,32 +557,33 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
         if (!promiseDecorator) {
             promiseDecorator = this._createPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
 
-            if (this._isPlayerAuthorized) {
-                this.#getPlayer(options)
-                    .then(() => {
+            const authorization = this._isPlayerAuthorized
+                ? Promise.resolve()
+                : (this._platformSdk as PlaygamaSdk).userService.authorizeUser()
+
+            authorization
+                .then(() => this.#getPlayer(options))
+                .then(() => {
+                    // The SDK resolves even when the player closes the login popup,
+                    // and a re-read returns a guest when the account profile fails to load
+                    if (this._isPlayerAuthorized) {
                         this._resolvePromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
-                    })
-            } else {
-                (this._platformSdk as PlaygamaSdk).userService.authorizeUser()
-                    .then(() => {
-                        this.#getPlayer(options)
-                            .then(() => {
-                                this._resolvePromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
-                            })
-                    })
-                    .catch((error) => {
-                        this._rejectPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER, error)
-                    })
-            }
+                    } else {
+                        this._rejectPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER)
+                    }
+                })
+                .catch((error) => {
+                    this._rejectPromiseDecorator(ACTION_NAME.AUTHORIZE_PLAYER, error)
+                })
         }
 
         return promiseDecorator.promise
     }
 
     editPlayerProfile(): Promise<unknown> {
-        return this.#call(this.#userService, 'changeName', ACTION_NAME.EDIT_PLAYER_PROFILE)
-            .then((player) => {
-                this.#applyPlayerProfile(player as Partial<PlaygamaPlayer> | null)
+        return this.#call(this.#userService, 'changeUserProfile', ACTION_NAME.EDIT_PLAYER_PROFILE)
+            .then((profile) => {
+                this.#applyPlayerProfile(profile as Partial<PlaygamaChangedProfile> | null)
             })
     }
 
@@ -809,44 +831,75 @@ class PlaygamaPlatformBridge extends PlatformBridgeBase {
         return new Promise<void>((resolve) => {
             sdk.userService.getUser()
                 .then((player) => {
-                    // The SDK id is used even for unauthorized players;
-                    // without it the locally generated guest id stays in place.
-                    if (player.id) {
-                        this._playerId = player.id
+                    // The platform profile is used even for unauthorized players and replaces
+                    // the current one as a whole; a profile without an id keeps the current player.
+                    // The publisher-scoped id is preferred; guests only have the portal id.
+                    const playerId = player?.publisherPlayerId || player?.id
+                    if (!playerId) {
+                        return
                     }
 
-                    if (player.isAuthorized) {
-                        this._isPlayerAuthorized = true
-                        this._playerName = player.name
-                        this._playerPhotos = player.photos
-                        this._playerExtra = player as unknown as Record<string, unknown>
-                        if (this.#isCloudSaveSupported) {
-                            this._setPlatformStorageAvailable(true)
-                        }
+                    this._playerId = playerId
+                    this._playerName = player.name || getGuestUser().name
+                    this._playerPhotos = Array.isArray(player.photos) ? player.photos : []
+                    this._isPlayerAuthorized = Boolean(player.isAuthorized)
+                    this._playerExtra = player.isAuthorized ? player as unknown as Record<string, unknown> : {}
+
+                    if (player.isAuthorized && this.#isCloudSaveSupported) {
+                        this._setPlatformStorageAvailable(true)
                     }
                 })
                 .catch(() => {})
                 .finally(() => {
+                    this.#schedulePlayerRefresh()
                     resolve()
                 })
         })
     }
 
-    // Takes the name and avatar the player saved in the portal profile popup.
-    #applyPlayerProfile(player: Partial<PlaygamaPlayer> | null): void {
-        if (!player || typeof player !== 'object') {
+    // The authorized profile carries a signed token (player.extra.jwt) that lives about an hour;
+    // re-read the profile before it expires so the token stays valid for the whole session.
+    #schedulePlayerRefresh(): void {
+        if (this.#playerRefreshTimer) {
+            clearTimeout(this.#playerRefreshTimer)
+            this.#playerRefreshTimer = null
+        }
+
+        const expiresAt = this._playerExtra.exp
+        if (!this._isPlayerAuthorized || typeof expiresAt !== 'number') {
             return
         }
 
-        if (typeof player.name === 'string') {
-            this._playerName = player.name
+        const delay = Math.max(
+            expiresAt * 1000 - Date.now() - PLAYER_TOKEN_REFRESH_MARGIN_MS,
+            PLAYER_TOKEN_REFRESH_RETRY_MS,
+        )
+
+        this.#playerRefreshTimer = setTimeout(() => {
+            this.#playerRefreshTimer = null
+            this.#getPlayer()
+        }, delay)
+    }
+
+    // Takes the name and avatar the player saved in the portal profile popup.
+    #applyPlayerProfile(profile: Partial<PlaygamaChangedProfile> | null): void {
+        if (!profile || typeof profile !== 'object') {
+            return
         }
 
-        if (Array.isArray(player.photos)) {
-            this._playerPhotos = player.photos
+        const changes: Partial<PlaygamaPlayer> = {}
+
+        if (typeof profile.name === 'string') {
+            this._playerName = profile.name
+            changes.name = profile.name
         }
 
-        this._playerExtra = { ...this._playerExtra, ...player }
+        if (typeof profile.avatarUrl === 'string' && profile.avatarUrl) {
+            this._playerPhotos = [profile.avatarUrl]
+            changes.photos = this._playerPhotos
+        }
+
+        this._playerExtra = { ...this._playerExtra, ...changes }
     }
 
     #resolveSupportedFeatures(): void {
