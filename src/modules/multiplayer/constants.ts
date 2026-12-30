@@ -31,6 +31,7 @@ export type MultiplayerTarget = typeof MULTIPLAYER_TARGET[keyof typeof MULTIPLAY
 // RELAY: the host player runs the game, the server relays messages.
 export const MULTIPLAYER_TYPE = {
     RELAY: 'relay',
+    DEDICATED: 'dedicated',
 } as const
 export type MultiplayerType = typeof MULTIPLAYER_TYPE[keyof typeof MULTIPLAYER_TYPE]
 

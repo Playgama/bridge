@@ -11,6 +11,7 @@ export type MultiplayerConnectionState = 'connected' | 'reconnecting' | 'disconn
 
 /** Explicit opt-in. apiBase is the facade root ending in /api/bridge/v1/relay. */
 export interface MultiplayerConfig {
+    dedicated?: boolean
     apiBase: string
     appToken: string
     region?: MultiplayerRegion
@@ -92,7 +93,7 @@ export interface MultiplayerState {
 export interface MultiplayerMessage {
     type: string
     from: string
-    data: MultiplayerJson
+    data: MultiplayerJson | Uint8Array
 }
 
 export interface MultiplayerBytesMessage {
@@ -127,6 +128,7 @@ export interface MultiplayerRoom {
     readonly id: string
     readonly playerId: string
     readonly inviteCode: string
+    readonly syncMode?: 'raw' | 'sync'
     readonly players: MultiplayerPlayer[]
     readonly hostPlayerId: string | null
     readonly info: RoomMetadata
@@ -135,7 +137,7 @@ export interface MultiplayerRoom {
     readonly isHost: boolean
     readonly isReady: boolean
     syncState<T extends object>(options: MultiplayerSyncOptions<T>): void
-    send(type: string, data: MultiplayerJson, to?: MultiplayerRecipient): void
+    send(type: string, data: MultiplayerJson | Uint8Array, to?: MultiplayerRecipient): void
     sendBytes(type: string, data: Uint8Array, to?: MultiplayerRecipient): void
     onMessage(callback: (message: MultiplayerMessage) => void): MultiplayerUnsubscribe
     onMessageBytes(callback: (message: MultiplayerBytesMessage) => void): MultiplayerUnsubscribe

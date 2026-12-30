@@ -32,6 +32,18 @@ export interface MultiplayerConfig {
     // Multiplayer API root, the Playgama production one by default,
     // e.g. https://staging.playgama.com/api/bridge/v1/relay for staging.
     apiBase?: string
+    type?: 'relay' | 'dedicated'
+    configVersion?: number
+    gameVersion?: string
+    groups?: Array<{
+        key: string
+        filter?: MultiplayerFilter
+        maxPlayers: number
+        minRooms: number
+        maxRooms: number
+        properties?: MultiplayerProperties
+        syncMode?: 'raw' | 'sync'
+    }>
 }
 
 // JSON-serializable custom data. On update keys are merged, a null value removes the key.

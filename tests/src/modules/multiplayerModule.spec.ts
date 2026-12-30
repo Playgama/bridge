@@ -8,7 +8,8 @@ import type { MultiplayerState } from '../../../src/modules/multiplayer/transpor
 
 const runtime = vi.hoisted(() => ({ createRoom: vi.fn(), joinRoom: vi.fn(), joinOrCreateRoom: vi.fn() }))
 vi.mock('../../../src/modules/multiplayer/transport/Runtime', () => ({ default: vi.fn(function () { return runtime }) }))
-vi.mock('../../../src/lib/bridge-config', () => ({ default: { getValues: () => ({ saas: { publicToken: 'test' } }) } }))
+const config = vi.hoisted(() => ({ multiplayer: {} as Record<string, unknown>, saas: { publicToken: 'test' } }))
+vi.mock('../../../src/lib/bridge-config', () => ({ default: { getValues: () => config } }))
 
 function room() {
     const syncState = vi.fn()
@@ -84,4 +85,21 @@ test('leaving does not carry game callbacks into a room entered without syncStat
     fallback.applyState({ score: 9 })
     expect(getState).not.toHaveBeenCalled()
     expect(applyState).not.toHaveBeenCalled()
+})
+
+test('Relay defaults to four, Dedicated preserves omitted capacity and explicit game version', async () => {
+    runtime.createRoom.mockResolvedValueOnce(room()).mockResolvedValueOnce(room())
+    await multiplayer.createRoom()
+    expect(runtime.createRoom.mock.calls[0][0].maxPlayers).toBe(4)
+    multiplayer.leaveRoom()
+    config.multiplayer = { type: 'dedicated', configVersion: 2, gameVersion: 'v3' }
+    try {
+        multiplayer = new MultiplayerModule().initialize({
+            platformId: 'qa_tool', notifyMultiplayerRoomChanged: vi.fn(),
+        } as unknown as MultiplayerBridgeContract)
+        await multiplayer.createRoom()
+        const body = JSON.parse(JSON.stringify(runtime.createRoom.mock.calls[1][0]))
+        expect(body).not.toHaveProperty('maxPlayers')
+        expect(body.gameVersion).toBe('v3')
+    } finally { config.multiplayer = {} }
 })

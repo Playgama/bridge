@@ -1,0 +1,12 @@
+{
+  "multiplayer": {
+    "type": "dedicated", "configVersion": 2,
+    "groups": [{"key":"casual","filter":{"difficulty":"normal"},"maxPlayers":8,"minRooms":0,"maxRooms":2,"properties":{"map":2},"syncMode":"raw"}]
+  },
+  "session": {"hosting":"dedicated"},
+  "joinOrCreate": {"filter":{"difficulty":"normal"},"player":{"name":"Player"}},
+  "cancel": {"targetIdempotencyKey":"11111111-1111-4111-8111-111111111111"},
+  "welcomeProfile": {"v":1,"hosting":"dedicated","role":"player","syncMode":"raw","bytes":true,"bytesRevision":"1","limits":{"syncHz":100,"packetsPerSecond":120,"packetBurst":60,"bytesPerSecond":262144,"byteBurst":262144,"maxPayload":65536}},
+  "classicProfile": {"v":1,"hosting":"relay","role":"player","bytes":false,"bytesRevision":"1","limits":{"syncHz":10,"packetsPerSecond":50,"packetBurst":30,"bytesPerSecond":65536,"byteBurst":71680,"maxPayload":65536}},
+  "access": {"channel":"qa","enableEpoch":2,"policyRevision":"v2:2","regions":["eu"]}
+}

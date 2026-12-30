@@ -1,3 +1,4 @@
+import { classic, type Profile } from './profile'
 import { MultiplayerError } from './types'
 import type { JsonValue } from '../../../utils/json'
 import type {
@@ -5,6 +6,7 @@ import type {
 } from './types'
 
 export interface Session {
+    hosting?: 'dedicated'
     sessionId: string
     sessionToken: string
     expiresAt: string
@@ -66,6 +68,7 @@ export type Admission = {
 }
 
 export interface Welcome {
+    multiplayer?: Profile
     roomId: string
     ownerEpoch: string
     revision: string
@@ -147,9 +150,11 @@ export function decodeJson(bytes: Uint8Array, objectOnly = false): JsonValue {
     return value
 }
 
-export function frame(header: object, payload: Uint8Array): Uint8Array {
+export function frame(header: object, payload: Uint8Array, headerLimit = 2048): Uint8Array {
     const json = new TextEncoder().encode(JSON.stringify(header))
-    if (json.length > 2048 || payload.length > 65536) throw new MultiplayerError('INVALID_REQUEST', 'Packet exceeds limits')
+    if (json.length > headerLimit || payload.length > 65536) {
+        throw new MultiplayerError('INVALID_REQUEST', 'Packet exceeds limits')
+    }
     const result = new Uint8Array(4 + json.length + payload.length)
     new DataView(result.buffer).setUint32(0, json.length, false)
     result.set(json, 4)
@@ -157,10 +162,10 @@ export function frame(header: object, payload: Uint8Array): Uint8Array {
     return result
 }
 
-export function unframe(bytes: Uint8Array): { header: Record<string, unknown>; payload: Uint8Array } {
+export function unframe(bytes: Uint8Array, headerLimit = 2048): { header: Record<string, unknown>; payload: Uint8Array } {
     if (bytes.length < 4) throw new MultiplayerError('PROTOCOL_VIOLATION', 'Truncated frame')
     const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, false)
-    if (length > 2048 || bytes.length < 4 + length || bytes.length - 4 - length > 65536) {
+    if (length > headerLimit || bytes.length < 4 + length || bytes.length - 4 - length > 65536) {
         throw new MultiplayerError('PROTOCOL_VIOLATION', 'Invalid frame length')
     }
     const header = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(4, 4 + length)))
@@ -174,28 +179,25 @@ export function unframe(bytes: Uint8Array): { header: Record<string, unknown>; p
  */
 export const MAX_BUFFERED_BYTES = 64 * 1024
 
-/**
- * Packet pace kept under the server quota of 60 packets/s: packets bunch up on the way, and the
- * server silently drops a packet over its quota, so the client keeps headroom.
- */
-export const SEND_PACKETS_PER_SECOND = 50
-
-export const SEND_PACKET_BURST = 30
-
-/** One budget shared by relay and snapshots, including framing. */
+// Relay and snapshots share both token buckets, including framing.
 export class SendBudget {
-    private bytes = 70 * 1024
+    private bytes: number
 
-    private packets = SEND_PACKET_BURST
+    private packets: number
 
     private at = performance.now()
+
+    constructor(readonly limits = classic) {
+        this.bytes = limits.byteBurst
+        this.packets = limits.packetBurst
+    }
 
     take(size: number): boolean {
         const now = performance.now()
         const seconds = Math.max(0, now - this.at) / 1000
         this.at = now
-        this.bytes = Math.min(70 * 1024, this.bytes + seconds * 65536)
-        this.packets = Math.min(SEND_PACKET_BURST, this.packets + seconds * SEND_PACKETS_PER_SECOND)
+        this.bytes = Math.min(this.limits.byteBurst, this.bytes + seconds * this.limits.bytesPerSecond)
+        this.packets = Math.min(this.limits.packetBurst, this.packets + seconds * this.limits.packetsPerSecond)
         if (this.bytes < size || this.packets < 1) return false
         this.bytes -= size
         this.packets -= 1
