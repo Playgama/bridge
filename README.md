@@ -49,6 +49,20 @@ bridge.initialize()
     })
 ```
 
+### Prevent the iOS magnifier on the game canvas
+
+If double taps bring up the magnifier on iPhone or iPad, games that use pointer or touch events can opt in through `playgama-bridge-config.json`:
+
+```json
+{
+    "device": {
+        "preventIosCanvasGestures": true
+    }
+}
+```
+
+Bridge cancels the default action of `touchstart` and `touchend` on canvases only. Games still receive pointer and touch events. Leave this setting off (the default) if your canvas relies on taps generating `click` or `dblclick` events.
+
 ### Next steps
 
 Full API — ads, saves, payments, leaderboards and more: [wiki.playgama.com](https://wiki.playgama.com/playgama/bridge-sdk/api?utm_source=github&utm_medium=bridge).

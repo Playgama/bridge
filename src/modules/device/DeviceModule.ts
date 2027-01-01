@@ -20,6 +20,7 @@ import ModuleBase, { type PlatformBridgeLike } from '../ModuleBase'
 import { EVENT_NAME } from '../../constants'
 import {
     DEVICE_ORIENTATION,
+    DEVICE_OS,
     DEVICE_TYPE,
     type DeviceType,
     type DeviceOs,
@@ -32,6 +33,7 @@ import { SafeArea, type SafeAreaInsets } from '../../lib/safe-area'
 import type { EventEmitter } from '../../lib/EventBus'
 
 export interface DeviceConfig {
+    preventIosCanvasGestures?: boolean
     useBuiltInOrientationPopup?: boolean
     supportedOrientations?: DeviceOrientation[]
     [key: string]: unknown
@@ -50,6 +52,12 @@ export interface DeviceBridgeContract extends PlatformBridgeLike {
 }
 
 interface DeviceModule extends EventEmitter {}
+
+function preventCanvasGesture(event: TouchEvent): void {
+    if (event.cancelable && event.target instanceof HTMLCanvasElement) {
+        event.preventDefault()
+    }
+}
 
 class DeviceModule extends ModuleBase<DeviceBridgeContract> {
     get type(): DeviceType {
@@ -97,6 +105,14 @@ class DeviceModule extends ModuleBase<DeviceBridgeContract> {
 
     initialize(platformBridge: DeviceBridgeContract): this {
         super.initialize(platformBridge)
+        // Games often create their canvas after initialization. Opt in because
+        // cancelling native taps also suppresses click events synthesized by iOS.
+        if (bridgeConfig.getValues().device?.preventIosCanvasGestures === true && this.os === DEVICE_OS.IOS) {
+            // Run before game handlers can stop the event from bubbling to the document.
+            const options = { capture: true, passive: false }
+            document.addEventListener('touchstart', preventCanvasGesture, options)
+            document.addEventListener('touchend', preventCanvasGesture, options)
+        }
         this.#initializeOrientationTracking()
         this.#initializeScreenSizeTracking()
         return this
