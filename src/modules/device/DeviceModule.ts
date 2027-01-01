@@ -108,8 +108,10 @@ class DeviceModule extends ModuleBase<DeviceBridgeContract> {
         // Games often create their canvas after initialization. Opt in because
         // cancelling native taps also suppresses click events synthesized by iOS.
         if (bridgeConfig.getValues().device?.preventIosCanvasGestures === true && this.os === DEVICE_OS.IOS) {
-            document.addEventListener('touchstart', preventCanvasGesture, { passive: false })
-            document.addEventListener('touchend', preventCanvasGesture, { passive: false })
+            // Run before game handlers can stop the event from bubbling to the document.
+            const options = { capture: true, passive: false }
+            document.addEventListener('touchstart', preventCanvasGesture, options)
+            document.addEventListener('touchend', preventCanvasGesture, options)
         }
         this.#initializeOrientationTracking()
         this.#initializeScreenSizeTracking()

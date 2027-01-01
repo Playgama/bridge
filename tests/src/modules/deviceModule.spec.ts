@@ -36,6 +36,16 @@ describe('iOS canvas gestures', () => {
         expect(dispatch(canvas, 'touchend')).toBe(false)
     })
 
+    test.each(['touchstart', 'touchend'])('protects %s even when the game stops propagation', (type) => {
+        initialize(DEVICE_OS.IOS, true)
+        const canvas = document.body.appendChild(document.createElement('canvas'))
+        const onTouch = vi.fn((event: Event) => event.stopPropagation())
+        canvas.addEventListener(type, onTouch)
+
+        expect(dispatch(canvas, type)).toBe(true)
+        expect(onTouch).toHaveBeenCalledOnce()
+    })
+
     test('protects late and replacement canvases without swallowing controls', () => {
         initialize(DEVICE_OS.IOS, true)
         const button = document.body.appendChild(document.createElement('button'))
